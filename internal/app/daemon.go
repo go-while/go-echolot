@@ -21,6 +21,7 @@ import (
 	"github.com/go-while/go-echolot/internal/mailin"
 	"github.com/go-while/go-echolot/internal/mailout"
 	"github.com/go-while/go-echolot/internal/output"
+	"github.com/go-while/go-echolot/internal/peerhttp"
 	"github.com/go-while/go-echolot/internal/pinger"
 	"github.com/go-while/go-echolot/internal/replies"
 	"github.com/go-while/go-echolot/internal/sched"
@@ -119,7 +120,7 @@ func NewDaemon(cfg *config.Config, st *store.Store, mailer mailout.Mailer, log *
 	d.health.started = clock.Now()
 	d.notifier = mailer
 	d.mailer = countingMailer{m: mailer, w: &d.health.sends, now: clock.Now}
-	d.httpClient = &http.Client{Timeout: peerTimeout}
+	d.httpClient = peerhttp.Client(peerTimeout)
 	if d.signer, err = newSigner(cfg, st, log); err != nil {
 		return nil, err
 	}

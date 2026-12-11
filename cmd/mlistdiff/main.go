@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-while/go-echolot/internal/peerhttp"
 	"github.com/go-while/go-echolot/internal/replies"
 )
 
@@ -128,7 +129,7 @@ func read(src, name string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "go-echolot-mlistdiff")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := peerhttp.Client(fetchTimeout).Do(req)
 	if err != nil {
 		return nil, err
 	}
