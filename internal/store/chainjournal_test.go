@@ -468,9 +468,19 @@ func TestChainCrash(t *testing.T) {
 		if err != nil {
 			t.Fatalf("round %d: Open after the crash: %v", round, err)
 		}
+		// The helper runs on past the last ack read here, and its next
+		// compaction may drop that ping: then the oldest ping left is
+		// that compaction's cutoff, newer than the ping.
+		first := int64(-1)
+		for _, q := range s.chains.byID {
+			if i := q.Sent.Unix() - 1792560000; first < 0 || i < first {
+				first = i
+			}
+		}
+		compacted := first > int64(lastI) && (first+40)%89 == 0
 		p, ok := s.ChainPing(uint64(lastID))
-		if !ok || p.Sent.Unix() != 1792560000+int64(lastI) || (lastI%2 == 0) != (p.Status == PingDone) {
-			t.Errorf("round %d: last acknowledged chain ping %d: %+v", round, lastID, p)
+		if !ok && !compacted || ok && (p.Sent.Unix() != 1792560000+int64(lastI) || (lastI%2 == 0) != (p.Status == PingDone)) {
+			t.Errorf("round %d: last acknowledged chain ping %d: %+v (oldest left: %d)", round, lastID, p, first)
 		}
 		next, err := s.AddChainPing(ChainPing{A: "a@example.org", KeyA: "k", B: "b@example.org", KeyB: "k", Sent: time.Now()})
 		if err != nil || next.ID <= uint64(lastID) {
