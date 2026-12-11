@@ -74,7 +74,7 @@ type Mail struct {
 	Username     string `ini:"username"`
 	PasswordFile string `ini:"password_file"`
 	MaxPerHour   int    `ini:"max_per_hour"` // abuse fuse (§8.3)
-	TorSocks     string `ini:"tor_socks"`    // Tor SOCKS host:port for .onion remailers; "" = skip them
+	TorSocks     string `ini:"tor_socks"`    // Tor SOCKS host:port for a .onion health.notify; "" = no .onion mail
 }
 
 // Mail methods.
@@ -118,7 +118,7 @@ type Keys struct {
 
 // Discovery is how remailers are added (design §9.3).
 type Discovery struct {
-	Mode string `ini:"mode"` // "manual" or "echolot"
+	Mode string `ini:"mode"` // "manual" or "echolot"; echolot is not implemented and works as manual
 }
 
 // Discovery modes.

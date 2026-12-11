@@ -874,7 +874,7 @@ Reasons:
 2. auto-add lets any remailer make the pinger mail third parties (§2.2);
 3. the network has ~7 remailers, so 6 recommendations is nearly "everyone", and manual curation is cheap.
 
-`discovery.mode: echolot` is available for parity but not recommended.
+`discovery.mode = echolot` is accepted for parity but not implemented: it works as `manual`.
 
 ### 9.4 Mail loops and abuse limits
 
@@ -1165,7 +1165,7 @@ require_tls = false
 username =
 password_file =
 max_per_hour = 200
-tor_socks =                             # Tor SOCKS host:port for .onion remailers; empty: skip them
+tor_socks =                             # Tor SOCKS host:port for a .onion health.notify; empty: no .onion mail
 
 [schedule]
 tick = 5m
@@ -1194,7 +1194,7 @@ min_sightings = 2
 require_proof = true                    # publish a key only after a ping to it came back (§9.2)
 
 [discovery]
-mode = manual                           # manual | echolot
+mode = manual                           # manual | echolot (not implemented: works as manual)
 
 [signing]
 enabled = false
@@ -1431,7 +1431,7 @@ Zax (Steve Crook) posted it to alt.privacy.anon-server on 2019-06-02, Message-ID
 - **yamn side:** see §9.6 status and §9.7. Merged since the first draft:
   - #30, #52 (multi-pinger cross-check, stats quorum);
   - #64 (per-domain MX delivery: pings to exits with several recipients are no longer affected);
-  - #65/#66 (`mail.tor_socks`: .onion recipients through Tor; a pinger can use it for .onion remailer addresses);
+  - #65/#66 (`mail.tor_socks`: .onion recipients through Tor; in go-echolot only a .onion `health.notify`, as a remailer address of at most 52 bytes can't be a v3 .onion);
   - #67 (remailer self-check of published keys).
   - #72 (verifies go-echolot's signatures, §9.5), #73 (yamn refuses to run as root, except `-V`/`--version`; master `d5f9d63`).
 - **The yamn binary** that the Encoder runs is a separate program, not a Go dependency of go-echolot.
