@@ -237,6 +237,37 @@ func TestKnownKey(t *testing.T) {
 	}
 }
 
+// A new key is judged against the proven key, not against a later
+// unproven one: a forged key that got in as a rotation while the proven
+// key had < 72 h left must not quarantine the real next key (§9.2).
+func TestRotationAfterUnprovenKey(t *testing.T) {
+	const fake = "yamn yamn@mixmin.net fa4efa4efa4efa4efa4efa4efa4efa4e 4:0.2.7 E 2026-10-22 2027-10-22"
+	for _, tc := range []struct {
+		name   string
+		now    time.Time
+		want   Decision
+		reason string
+	}{
+		{"proven key still valid", now, Rotation, "current key 47c15db37d0d840b1f5ad4274384be22"},
+		{"proven key expired", now.Add(48 * time.Hour), Accepted, "no valid key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := pinned(now.Add(-3 * time.Hour))
+			rem := st.Remailers["yamn@mixmin.net"]
+			rem.Keys["47c15db37d0d840b1f5ad4274384be22"].ProvenAt = now.Add(-3 * time.Hour)
+			if res := apply(st, "yamn@mixmin.net", now.Add(-2*time.Hour), fake); !hasResult(res, pk(fake).KeyID, Rotation, "") {
+				t.Fatalf("fake key: %v", res)
+			}
+			tok := tc.now.Add(-time.Hour)
+			res := ApplyKeyReply(st, rem, []replies.ParsedKey{pk(yamnNext)}, tok, tok.Add(5*time.Minute), tc.now, cfg)
+			k := rem.Keys[pk(yamnNext).KeyID]
+			if !hasResult(res, pk(yamnNext).KeyID, tc.want, tc.reason) || k == nil || k.State != store.KeyStateActive || len(st.Pending) != 0 {
+				t.Errorf("%v, key %+v, pending %v", res, k, st.Pending)
+			}
+		})
+	}
+}
+
 func TestTwoKeysInOneReply(t *testing.T) {
 	// the older is applied first, whatever the order in the reply
 	st := newState()
