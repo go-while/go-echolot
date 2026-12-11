@@ -53,9 +53,24 @@ func (d *Daemon) chainHops(t time.Time) ([]chain.Hop, map[string]replies.ParsedK
 
 // ChainPings sends the chain pings due at the tick at.  With now set, it
 // sends those of pairs ("a:b" each, by address) now, or of every pair for
-// "all": sendchainpings.  It stops at the mail.max_per_hour fuse.
-func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, now bool) {
+// "all": sendchainpings.  It stops at the mail.max_per_hour fuse.  It
+// returns how many were not sent, bad pairs included.
+func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, now bool) (failed int) {
 	hops, pks, ids := d.chainHops(at)
+	// stored returns the address of a hop as stored, for a as typed (§6.4):
+	// the one typed exactly, else the first that is the same address.
+	stored := func(a string) string {
+		same := ""
+		for _, h := range hops {
+			if h.Addr == a {
+				return a
+			}
+			if same == "" && keys.SameAddress(h.Addr, a) {
+				same = h.Addr
+			}
+		}
+		return same
+	}
 	var due []chain.Pair
 	switch {
 	case !now:
@@ -65,10 +80,12 @@ func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, n
 	default:
 		for _, p := range pairs {
 			a, b, ok := strings.Cut(p, ":")
+			a, b = stored(a), stored(b)
 			ka, oka := pks[a]
 			kb, okb := pks[b]
 			if !ok || !oka || !okb || a == b {
 				d.log.Warn("sendchainpings: not a pair of pinged remailers with a published key", "pair", p)
+				failed++
 				continue
 			}
 			due = append(due, chain.Pair{A: chain.Hop{Addr: a, KeyID: ka.KeyID}, B: chain.Hop{Addr: b, KeyID: kb.KeyID}})
@@ -77,17 +94,19 @@ func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, n
 	for i, p := range due {
 		if ctx.Err() != nil {
 			d.log.Warn("tick over: chain pings left for their next slot", "left", len(due)-i)
-			return
+			return failed + len(due) - i
 		}
 		err := d.sendChainPing(ctx, ids[p.A.Addr], p.A.Addr, pks[p.A.Addr], p.B.Addr, pks[p.B.Addr])
 		if errors.Is(err, mailout.ErrRateLimited) {
 			d.log.Warn("mail.max_per_hour reached: chain pings left", "left", len(due)-i)
-			return
+			return failed + len(due) - i
 		}
 		if err != nil {
 			d.log.Warn("chain ping", "chain", p.String(), "err", err)
+			failed++
 		}
 	}
+	return failed
 }
 
 // sendChainPing records a chain ping through a then b, builds and sends

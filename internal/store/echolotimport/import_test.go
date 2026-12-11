@@ -195,6 +195,44 @@ func TestImportNickMismatch(t *testing.T) {
 	})
 }
 
+// TestImportSharedNick: victor's conf and key say nick yamn, which
+// yamn@mixmin.net (imported first) holds.  As for a conf reply, victor's
+// conf isn't imported and its key is quarantined, so mlist2.txt and the
+// keyring get one yamn, not two.
+func TestImportSharedNick(t *testing.T) {
+	opt, ks := echolotDir(t)
+	var md map[string]any
+	data, _ := os.ReadFile(opt.Metadata)
+	json.Unmarshal(data, &md)
+	r := md["remailers"].(map[string]any)["yamn@virebent.art"].(map[string]any)
+	r["conf"].(map[string]any)["nick"] = "yamn"
+	r["conf"].(map[string]any)["capabilities"] = `$remailer{"yamn"} = "<yamn@virebent.art> middle v2";`
+	v := ks["victor"]
+	k := r["keys"].(map[string]any)["mix"].(map[string]any)[v.KeyID].(map[string]any)
+	v.Nick = "yamn"
+	k["Summary"], k["Nick"] = v.String(), "yamn"
+	data, _ = json.Marshal(md)
+	os.WriteFile(opt.Metadata, data, 0o600)
+	st, _ := store.Open(t.TempDir(), nil)
+	defer st.Close()
+	rep, err := Import(st, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(rep.Problems, "\n"), "yamn@virebent.art: nick yamn is used by another remailer too; conf not imported") {
+		t.Errorf("problems: %q", rep.Problems)
+	}
+	st.View(func(s *store.State) {
+		y, vr := s.Remailers["yamn@mixmin.net"], s.Remailers["yamn@virebent.art"]
+		if y.Nick != "yamn" || y.Conf == nil || y.Keys[ks["yamn"].KeyID].State != store.KeyStateActive {
+			t.Errorf("yamn@mixmin.net: nick %q conf %+v", y.Nick, y.Conf)
+		}
+		if vr.Nick != "" || vr.Conf != nil || vr.Keys[v.KeyID] == nil || vr.Keys[v.KeyID].State != store.KeyStateQuarantined {
+			t.Errorf("yamn@virebent.art: nick %q conf %+v keys %+v; problems %q", vr.Nick, vr.Conf, vr.Keys, rep.Problems)
+		}
+	})
+}
+
 // TestFakeMetadata: the synthetic metadata file of testdata, exported with
 // the perl command of the docs.  Its address and key are broken: both are
 // reported, nothing is imported.

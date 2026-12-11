@@ -182,6 +182,10 @@ func Import(st *store.Store, opt Options) (*Report, error) {
 					rep.problem("%s: conf caps line %q doesn't fit; conf not imported", addr, c.Caps)
 				case len(c.Nick) > keys.MaxNickLen:
 					rep.problem("%s: nick %s is longer than %d characters; not pinned", addr, c.Nick, keys.MaxNickLen)
+				case !nickFree(s, c.Nick, r):
+					// As a conf reply would be (§5.5): its keys with the
+					// nick are quarantined below.
+					rep.problem("%s: nick %s is used by another remailer too; conf not imported", addr, c.Nick)
 				default:
 					t := time.Unix(int64(c.LastUpdate), 0).UTC()
 					r.Conf = &store.Conf{Nick: c.Nick, Type: c.Type, Caps: conf.Caps, LastUpdate: t, Received: t, DontExpire: c.DontExpire != 0}
@@ -227,12 +231,12 @@ func Import(st *store.Store, opt Options) (*Report, error) {
 					r.Nick = k.Nick
 				case k.Nick != r.Nick:
 					k.State = store.KeyStateQuarantined
-					rep.problem("%s: key %s has nick %s, not the conf's %s; quarantined", addr, k.KeyID, k.Nick, r.Nick)
+					why := "not the pinned nick " + r.Nick
+					if r.Nick == "" {
+						why = "used by another remailer or too long"
+					}
+					rep.problem("%s: key %s has nick %s, %s; quarantined", addr, k.KeyID, k.Nick, why)
 				}
-			}
-			if r.Nick != "" && !nickFree(s, r.Nick, r) {
-				rep.problem("%s: nick %s is used by another remailer too; not pinned", addr, r.Nick)
-				r.Nick = ""
 			}
 		}
 		for addr, list := range md.Prospective {

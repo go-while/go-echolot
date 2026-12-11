@@ -54,6 +54,14 @@ func TestStateCommands(t *testing.T) {
 	if code, out, errOut := runCmd("buildkeys", "--config", cfg); code != 0 || !strings.Contains(out, "keyrings built") {
 		t.Errorf("buildkeys: %d %q %q", code, out, errOut)
 	}
+	// A failed write is an error, not "built" (GE-13c): results_dir is
+	// a file now.
+	www := filepath.Join(filepath.Dir(cfg), "www")
+	os.RemoveAll(www)
+	os.WriteFile(www, nil, 0o644)
+	if code, out, errOut := runCmd("buildkeys", "--config", cfg); code != 1 || !strings.HasPrefix(out, "error: ") {
+		t.Errorf("buildkeys into a file: %d %q %q", code, out, errOut)
+	}
 }
 
 // TestSpoolWhileRunning: with the state dir locked (as by the daemon), a

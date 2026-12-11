@@ -83,7 +83,10 @@ func TestPingCounted(t *testing.T) {
 func TestPingSendFailure(t *testing.T) {
 	h, _, _ := pingHarness(t)
 	h.mailer.fail = fmt.Errorf("550 relaying denied: %w", mailout.ErrPermanent)
-	h.command("sendpings")
+	// The operator is told (GE-13c): both keys of victor are pingable.
+	if got := h.command("sendpings"); len(got) != 1 || got[0] != "error: 2 failed (see the log); not all pings sent" {
+		t.Errorf("sendpings said %q", got)
+	}
 	out, _ := h.st.Pings("yamn@virebent.art", time.Time{})
 	if len(out) != 0 {
 		t.Errorf("pings still out (counted as lost): %+v", out)
@@ -187,8 +190,12 @@ func TestBrokenChains(t *testing.T) {
 		})
 	}
 	h.clock.Advance(12 * time.Hour) // keys of 2026-10-17..31 valid; e2eStart is 10-22 00:00
-	for range 3 {
-		h.command("sendchainpings", "yamn@VIREBENT.art:yamn4@mixmin.net")
+	// The operator may type a domain in another case than stored (YG-02).
+	for i := range 3 {
+		pair := []string{"yamn@VIREBENT.art:yamn4@mixmin.net", "yamn@virebent.art:yamn4@MIXMIN.net"}[i%2]
+		if got := h.command("sendchainpings", pair); len(got) != 1 || got[0] != "chain pings sent" {
+			t.Errorf("sendchainpings %s said %q", pair, got)
+		}
 		h.clock.Advance(24 * time.Hour)
 	}
 	if got := len(h.st.ChainPings(time.Time{})); got != 3 {
@@ -210,7 +217,9 @@ func TestBrokenChains(t *testing.T) {
 	// The mail fuse stops the loop: one try, not every pair.
 	h.mailer.fail = fmt.Errorf("fuse: %w", mailout.ErrRateLimited)
 	before := len(h.st.ChainPings(time.Time{}))
-	h.command("sendchainpings", "all")
+	if got := h.command("sendchainpings", "all"); len(got) != 1 || !strings.HasPrefix(got[0], "error: 2 failed") {
+		t.Errorf("sendchainpings all at the fuse said %q", got)
+	}
 	if !strings.Contains(h.log.String(), "mail.max_per_hour reached: chain pings left") || len(h.st.ChainPings(time.Time{})) != before {
 		t.Errorf("rate limit: %d chain pings\n%s", len(h.st.ChainPings(time.Time{})), h.log)
 	}

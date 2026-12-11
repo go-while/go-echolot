@@ -236,7 +236,8 @@ func (d *Daemon) Tick(ctx context.Context, at time.Time) {
 // Requests sends the requests due at the tick at (design §6.2, §8.3).
 // With only set, it sends key and conf requests now to those addresses
 // (or all with fetch on when only is empty and now is true): getkeyconf.
-func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now bool) {
+// It returns how many were not sent or refused.
+func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now bool) (failed int) {
 	type req struct {
 		id   int
 		addr string
@@ -276,22 +277,29 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 	for i, q := range due {
 		err := d.sendRequest(ctx, q.id, q.addr, q.kind)
 		if ctx.Err() != nil {
-			d.log.Warn("tick over: requests left for their next slot", "remailer", q.addr, "kind", q.kind, "left", len(due)-i)
-			return
+			left := len(due) - i
+			if err == nil {
+				left-- // this one went out
+			}
+			d.log.Warn("tick over: requests left for their next slot", "remailer", q.addr, "kind", q.kind, "left", left)
+			return failed + left
 		}
 		switch {
 		case errors.Is(err, mailout.ErrOnionWithoutTor):
 			d.log.Info("skipping .onion remailer: mail.tor_socks is not set", "remailer", q.addr)
+			failed++
 			continue
 		case errors.Is(err, mailout.ErrRateLimited):
 			d.log.Warn("mail.max_per_hour reached: requests left for their next slot", "left", len(due)-i)
-			return
+			return failed + len(due) - i
 		case mailout.IsPermanent(err):
 			// The remailer's side refused it: like a bounce, it counts
 			// as a request without a reply (Y-41: no retrying for days).
 			d.log.Warn("request refused", "remailer", q.addr, "kind", q.kind, "err", err)
+			failed++
 		case err != nil:
 			d.log.Warn("request not sent", "remailer", q.addr, "kind", q.kind, "err", err)
+			failed++
 			continue // our failure, not the remailer's: no TTL change
 		default:
 			d.log.Debug("request sent", "remailer", q.addr, "kind", q.kind)
@@ -317,6 +325,7 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 			d.log.Error("TTL not saved", "remailer", q.addr, "err", err)
 		}
 	}
+	return failed
 }
 
 // tokenTime returns the time for a new token of kind for remailer id:
@@ -490,14 +499,16 @@ func (d *Daemon) logResults(results []keys.Result) {
 }
 
 // BuildKeys applies the pending changes whose time has come and writes
-// the public and private keyrings (design §7.1).
-func (d *Daemon) BuildKeys(at time.Time) {
+// the public and private keyrings (design §7.1).  It returns how many
+// writes failed.
+func (d *Daemon) BuildKeys(at time.Time) (failed int) {
 	var results []keys.Result
 	if err := d.st.Update(func(st *store.State) error {
 		results = keys.ResolvePending(st, at, d.cfg.Keys)
 		return nil
 	}); err != nil {
 		d.log.Error("pending changes", "err", err)
+		failed++
 	}
 	for _, r := range results {
 		d.log.Info("key policy", "remailer", r.Address, "keyid", r.KeyID, "decision", r.Decision, "reason", r.Reason)
@@ -512,11 +523,13 @@ func (d *Daemon) BuildKeys(at time.Time) {
 	}{{d.cfg.Paths.ResultsDir, public, d.signer.sign(at)}, {d.cfg.Paths.PrivateResultsDir, private, nil}} {
 		if err := os.MkdirAll(w.dir, 0o755); err != nil {
 			d.log.Error("keyring", "dir", w.dir, "err", err)
+			failed++
 			continue
 		}
 		changed, err := output.WriteKeyrings(w.dir, w.ks, at, d.cfg.Compat.MetaFiles, keyringMetaTTL, w.sign)
 		if err != nil {
 			d.log.Error("keyring not written or not signed", "dir", w.dir, "err", err)
+			failed++
 		}
 		if changed {
 			d.log.Info("keyring written", "dir", w.dir, "keys", len(w.ks))
@@ -524,7 +537,9 @@ func (d *Daemon) BuildKeys(at time.Time) {
 	}
 	if err := d.signer.writePingerKey(d.cfg.Paths.ResultsDir); err != nil {
 		d.log.Error("pinger.pub not written", "err", err)
+		failed++
 	}
+	return failed
 }
 
 // Daily expires keys, confs, suggestions and pending changes, and prunes
@@ -578,8 +593,17 @@ func (d *Daemon) Commands(ctx context.Context, at time.Time) {
 	}
 }
 
+// done is what a job command tells the operator: what, or an error line
+// when failed things failed (the log says which and why).
+func done(what string, failed int) []string {
+	if failed > 0 {
+		return []string{fmt.Sprintf("error: %d failed (see the log); not all %s", failed, what)}
+	}
+	return []string{what}
+}
+
 // Command runs one operator command in the daemon and returns what to
-// tell the operator.
+// tell the operator; a line starting with "error: " means it failed.
 func (d *Daemon) Command(ctx context.Context, c Command, at time.Time) []string {
 	var out []string
 	// Manual sends get a tick's budget too: they run in the job loop.
@@ -587,20 +611,15 @@ func (d *Daemon) Command(ctx context.Context, c Command, at time.Time) []string 
 	defer cancel()
 	switch c.Verb {
 	case "getkeyconf":
-		d.Requests(ctx, at, c.Args, true)
-		out = []string{"requests sent"}
+		out = done("requests sent", d.Requests(ctx, at, c.Args, true))
 	case "buildkeys":
-		d.BuildKeys(at)
-		out = []string{"keyrings built"}
+		out = done("keyrings built", d.BuildKeys(at))
 	case "sendpings":
-		d.Pings(ctx, at, c.Args, true)
-		out = []string{"pings sent"}
+		out = done("pings sent", d.Pings(ctx, at, c.Args, true))
 	case "sendchainpings":
-		d.ChainPings(ctx, at, c.Args, true)
-		out = []string{"chain pings sent"}
+		out = done("chain pings sent", d.ChainPings(ctx, at, c.Args, true))
 	case "buildstats":
-		d.BuildStats(at)
-		out = []string{"stats written"}
+		out = done("stats written", d.BuildStats(at))
 	default:
 		err := d.st.Update(func(st *store.State) error {
 			var err error
