@@ -144,8 +144,9 @@ func first(rem *store.Remailer, ok func(*store.Key) bool) *store.Key {
 	return best
 }
 
-// Current returns the key rotations are judged against: the most recently
-// seen active Valid key, proven or not, or nil.
+// Current returns the most recently seen active Valid key, proven or not,
+// or nil.  Rotations are judged against it only until a key of the
+// remailer is proven (rotationBase).
 func Current(rem *store.Remailer, now time.Time) *store.Key {
 	return first(rem, func(k *store.Key) bool {
 		return k.State == store.KeyStateActive && Valid(k, now)

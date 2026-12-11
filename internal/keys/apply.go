@@ -92,7 +92,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 
 	nickWhy := nickProblem(r.st, rem, pk.Nick)
-	cur := Current(rem, r.now)
+	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
 	keyWhy := rotationProblem(cur, pk, r.now, r.cfg.RotationWindow)
 	k := &store.Key{
 		KeyID: pk.KeyID, Nick: pk.Nick, Address: pk.Address, Version: pk.Version, Caps: pk.Caps,
@@ -214,8 +214,25 @@ func (r *reply) pin(nick string) {
 	r.seeOld(store.PendingNickChange, nick)
 }
 
+// rotationBase returns the key a new key of rem is judged against (§9.2):
+// the publishable key; before any key of rem was proven (a new remailer
+// whose first ping hasn't come back yet), Current.  An unproven key never
+// stands in for a proven one, so a forged key that got in as a rotation
+// can't hold back the next real key.
+func rotationBase(rem *store.Remailer, now time.Time, requireProof bool) *store.Key {
+	if k := Publishable(rem, now, requireProof); k != nil {
+		return k
+	}
+	for _, k := range rem.Keys {
+		if Proven(k) {
+			return nil
+		}
+	}
+	return Current(rem, now)
+}
+
 // rotationProblem returns why a new key with these dates isn't a normal
-// rotation (§9.2), or "".  cur is Current(rem, now).
+// rotation (§9.2), or "".  cur is rotationBase(rem, now, requireProof).
 func rotationProblem(cur *store.Key, pk replies.ParsedKey, now time.Time, window time.Duration) string {
 	if cur == nil {
 		return ""
