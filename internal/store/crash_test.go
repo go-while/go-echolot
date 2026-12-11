@@ -126,9 +126,19 @@ func TestCrash(t *testing.T) {
 				t.Errorf("round %d: state has round %d, acknowledged %d", round, st.MaxID, lastI)
 			}
 		})
+		// The helper runs on past the last ack read here, and its next
+		// compaction may drop that ping: then the oldest ping left is
+		// that compaction's cutoff, newer than the ping.
+		first := int64(-1)
+		for _, q := range s.pings.byID {
+			if i := q.Sent.Unix() - 1792560000; first < 0 || i < first {
+				first = i
+			}
+		}
+		compacted := first > int64(lastI) && (first+50)%97 == 0
 		p, ok := s.Ping(uint64(lastID))
-		if !ok || p.Sent.Unix() != 1792560000+int64(lastI) || (lastI%2 == 0) != (p.Status == PingDone) {
-			t.Errorf("round %d: last acknowledged ping %d: %+v", round, lastID, p)
+		if !ok && !compacted || ok && (p.Sent.Unix() != 1792560000+int64(lastI) || (lastI%2 == 0) != (p.Status == PingDone)) {
+			t.Errorf("round %d: last acknowledged ping %d: %+v (oldest left: %d)", round, lastID, p, first)
 		}
 		next, err := s.NewPing("a@example.org", "k", false, time.Now())
 		if err != nil || next.ID <= uint64(lastID) {
