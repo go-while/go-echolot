@@ -22,7 +22,8 @@ type row struct {
 }
 
 // parseMlist2 reads the Generated time and the remailer table (the lines
-// after the dashes, up to the first empty line).
+// after the dashes, up to the first empty line).  A table may be empty: a
+// new pinger lists no remailer until its first ping returns.
 func parseMlist2(data []byte) (time.Time, map[string]row, error) {
 	var gen time.Time
 	rows := map[string]row{}
@@ -42,9 +43,7 @@ func parseMlist2(data []byte) (time.Time, map[string]row, error) {
 		case strings.HasPrefix(line, "-----"):
 			inTable = true
 		case inTable && line == "":
-			if len(rows) > 0 {
-				return gen, rows, nil
-			}
+			return gen, rows, nil
 		case inTable:
 			name, r, err := parseRow(line)
 			if err != nil {

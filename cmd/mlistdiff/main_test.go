@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-while/go-echolot/internal/blake2s"
+	"github.com/go-while/go-echolot/internal/output"
 )
 
 const mlistA = `Stats-Version: 2.0
@@ -58,6 +59,18 @@ func dir(t *testing.T, mlist, pub string) string {
 		os.WriteFile(filepath.Join(d, "pubring.mix"), []byte(pub), 0o644)
 	}
 	return d
+}
+
+// TestParseEmptyMlist2: a new pinger's mlist2.txt has no rows yet.
+func TestParseEmptyMlist2(t *testing.T) {
+	gen := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	text := "(nick1 nick2)"
+	for _, sec := range []output.Sections{{}, {SameOp: &text, Broken2: new(string)}} {
+		g, rows, err := parseMlist2(output.Mlist2(nil, sec, gen))
+		if err != nil || len(rows) != 0 || !g.Equal(gen) {
+			t.Errorf("%+v: %v %v %v", sec, g, rows, err)
+		}
+	}
 }
 
 func TestParseMlist2(t *testing.T) {
