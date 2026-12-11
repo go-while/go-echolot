@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -260,8 +261,13 @@ func stateCmd(verb string) func(args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 		}
+		failed := false
 		for _, line := range out {
 			fmt.Fprintln(stdout, line)
+			failed = failed || strings.HasPrefix(line, "error: ")
+		}
+		if failed {
+			return exitCode(1)
 		}
 		return nil
 	}

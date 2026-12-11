@@ -29,8 +29,8 @@ import (
 // Pings sends the pings due at the tick at (design §4.2, §8.3): one per
 // pingable key of every remailer with pingit, at the key's hashed slot.
 // With now set, it pings the keys of only (or of all remailers) at once:
-// sendpings.
-func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now bool) {
+// sendpings.  It returns how many were not sent.
+func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now bool) (failed int) {
 	type ping struct {
 		id      int
 		addr    string
@@ -61,17 +61,19 @@ func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now boo
 	for i, p := range due {
 		if ctx.Err() != nil {
 			d.log.Warn("tick over: pings left for their next slot", "left", len(due)-i)
-			return
+			return failed + len(due) - i
 		}
 		err := d.sendPing(ctx, p.id, p.addr, p.key, withFrom, p.counted)
 		if errors.Is(err, mailout.ErrRateLimited) {
 			d.log.Warn("mail.max_per_hour reached: pings left", "left", len(due)-i)
-			return
+			return failed + len(due) - i
 		}
 		if err != nil {
 			d.log.Warn("ping", "remailer", p.addr, "keyid", p.key.KeyID, "err", err)
+			failed++
 		}
 	}
+	return failed
 }
 
 // published reports whether pings to k count in the stats: whether k is
@@ -204,8 +206,9 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 	return nil
 }
 
-// BuildStats writes mlist2.txt and mlist.txt (design §7.3-7.4).
-func (d *Daemon) BuildStats(at time.Time) {
+// BuildStats writes mlist2.txt and mlist.txt (design §7.3-7.4).  It
+// returns how many writes failed.
+func (d *Daemon) BuildStats(at time.Time) (failed int) {
 	since := at.Add(-time.Duration(d.cfg.Stats.Days) * 24 * time.Hour)
 	params := stats.Params{Days: d.cfg.Stats.Days, Weights: d.cfg.Stats.Weights,
 		SkewAbs: d.cfg.Stats.SkewAbs, SkewPercent: d.cfg.Stats.SkewPercent}
@@ -260,16 +263,19 @@ func (d *Daemon) BuildStats(at time.Time) {
 	}{{d.cfg.Paths.PrivateResultsDir, rows, privSec, nil}, {d.cfg.Paths.ResultsDir, output.Public(rows), pubSec, d.signer.sign(at)}} {
 		if err := os.MkdirAll(w.dir, 0o755); err != nil {
 			d.log.Error("stats", "dir", w.dir, "err", err)
+			failed++
 			continue
 		}
 		if err := output.WriteStats(w.dir, w.rows, w.sec, at, d.cfg.Stats.SortByLatency, d.cfg.Compat.MetaFiles, w.sign); err != nil {
 			d.log.Error("stats not written or not signed", "dir", w.dir, "err", err)
+			failed++
 		}
 	}
 	// The HTML pages, public only (§7.5), from the same rows.
 	replies, err := output.ReadReplies(filepath.Join(d.cfg.Paths.StateDir, thesaurusDir))
 	if err != nil {
 		d.log.Error("thesaurus", "err", err)
+		failed++
 	}
 	err = output.WriteHTML(d.cfg.Paths.ResultsDir, output.Pages{
 		Site: output.Site{Name: d.cfg.Pinger.Sitename, Operator: d.cfg.Pinger.OperatorAddress, Version: d.Version,
@@ -280,7 +286,9 @@ func (d *Daemon) BuildStats(at time.Time) {
 	}, at)
 	if err != nil {
 		d.log.Error("HTML pages not written", "err", err)
+		failed++
 	}
+	return failed
 }
 
 // countedPing returns which pings of a remailer with keys ks count in its
