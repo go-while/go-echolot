@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -376,6 +377,35 @@ func conf(nick, addr string, supported ...string) *replies.ConfReply {
 		c.Supported = append(c.Supported, pk(l).SummaryLine)
 	}
 	return c
+}
+
+// TestSuggestionsBounded: a conf reply listing thousands of addresses, each
+// twice, stores at most MaxSuggestions and gives one result per address
+// stored plus one for the rest.
+func TestSuggestionsBounded(t *testing.T) {
+	st := newState()
+	rem := st.Remailers["yamn4@mixmin.net"]
+	c := conf("yamn4", "yamn4@mixmin.net")
+	for i := range 2 * MaxSuggestions {
+		s := pk(victorLine).SummaryLine
+		s.Nick, s.Address = fmt.Sprintf("n%d", i), fmt.Sprintf("r%d@example.org", i)
+		c.Supported = append(c.Supported, s, s)
+	}
+	tok := now.Add(-time.Hour)
+	res := ApplyConfReply(st, rem, c, tok, tok, now, cfg)
+	if len(st.Prospective) != MaxSuggestions || len(res) > MaxSuggestions+3 ||
+		!hasResult(res, "", Ignored, fmt.Sprintf("%d more addresses not suggested", MaxSuggestions)) {
+		t.Errorf("%d suggestions, %d results: %v", len(st.Prospective), len(res), res[len(res)-1])
+	}
+	// a known suggestion is still updated when the limit is reached
+	later := now.Add(time.Minute)
+	res = ApplyConfReply(st, rem, c, tok.Add(time.Hour), tok, later, cfg)
+	if s := st.Prospective["r0@example.org"]; len(s) != 1 || !s[0].Time.Equal(later) || len(st.Prospective) != MaxSuggestions {
+		t.Errorf("suggestion r0: %v", s)
+	}
+	if !hasResult(res, "", Ignored, fmt.Sprintf("%d more addresses", MaxSuggestions)) {
+		t.Errorf("second reply: %v", res[len(res)-1])
+	}
 }
 
 func TestApplyConfReply(t *testing.T) {
