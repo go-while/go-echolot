@@ -375,8 +375,8 @@ func (d *Daemon) ScanMail(ctx context.Context) {
 		return
 	}
 	d.health.scanned(d.clock.Now())
-	if res.Handled+res.Rejected+res.Pending > 0 {
-		d.log.Info("mailbox scanned", "handled", res.Handled, "rejected", res.Rejected, "pending", res.Pending)
+	if res.Handled+res.Rejected+res.Pending+res.Left > 0 {
+		d.log.Info("mailbox scanned", "handled", res.Handled, "rejected", res.Rejected, "pending", res.Pending, "left", res.Left)
 	}
 }
 

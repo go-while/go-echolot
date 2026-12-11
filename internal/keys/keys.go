@@ -34,6 +34,7 @@ const (
 	KeyMaxAge        = 30 * 24 * time.Hour // a key goes this long after LastSeen, whatever its dates
 	ConfMaxAge       = 5 * 24 * time.Hour  // E:Storage/File.pm:1589-1594
 	SuggestionMaxAge = 5 * 24 * time.Hour  // E:Storage/File.pm:915-928
+	MaxSuggestions   = 256                 // addresses in State.Prospective
 	RejectedMaxAge   = 30 * 24 * time.Hour // a rejected nick or address change is remembered this long after LastSeen
 )
 

@@ -176,6 +176,32 @@ func TestOldestFirst(t *testing.T) {
 	}
 }
 
+// TestMaxFiles: a Scan handles at most MaxFiles files, oldest first; the
+// next ones go on, and a transient failure's count is kept meanwhile.
+func TestMaxFiles(t *testing.T) {
+	e := newEnv(t)
+	e.s.MaxFiles = 2
+	e.h.next = func(n int) error {
+		if e.h.calls[n-1].tok.ID == 1 {
+			return errors.New("busy")
+		}
+		return nil
+	}
+	for i := range 5 {
+		e.put(t, fmt.Sprintf("m%d", i), reply(addr(t, token.KindConf, i+1, t0.Add(-time.Hour))), time.Duration(10-i)*time.Minute)
+	}
+	e.put(t, "junk", "not a mail", time.Minute)
+	for i, want := range []Result{{Handled: 1, Pending: 1, Left: 4}, {Handled: 1, Pending: 1, Left: 3}, {Handled: 1, Pending: 1, Left: 2},
+		{Handled: 1, Pending: 1, Left: 1}, {Rejected: 1, Pending: 1}} {
+		if res := e.scan(t); res != want {
+			t.Errorf("scan %d: %+v, want %+v", i, res, want)
+		}
+	}
+	if f := e.s.failures["m0"]; f == nil || f.n != 5 {
+		t.Errorf("failures of m0: %+v", f)
+	}
+}
+
 func TestTransientThenSuccess(t *testing.T) {
 	e := newEnv(t)
 	e.h.next = func(n int) error {

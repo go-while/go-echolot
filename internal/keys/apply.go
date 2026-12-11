@@ -21,6 +21,9 @@ type reply struct {
 	now      time.Time
 	cfg      config.Keys
 	res      []Result
+
+	suggested map[string]bool // addresses suggest saw in this reply
+	dropped   int             // new addresses suggest left out: MaxSuggestions
 }
 
 func (r *reply) add(keyid string, d Decision, format string, args ...any) {
@@ -67,6 +70,7 @@ func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKe
 	if alive && RestoreTTL(rem) {
 		r.add("", Accepted, "remailer is alive again")
 	}
+	r.addDropped()
 	return r.res
 }
 
@@ -286,12 +290,25 @@ func (r *reply) seeOld(kind, old string) {
 }
 
 // suggest records a Suggestion for addr unless it is known (§9.3).  One
-// per source and reason; a new one updates the time.
+// per source and reason; a new one updates the time.  Each address counts
+// once per reply, and no new address is added while MaxSuggestions are
+// held: a reply of up to 1 MiB could list thousands.
 func (r *reply) suggest(addr, reason string) {
 	if findRemailer(r.st, addr) != nil {
 		return
 	}
 	addr = canonAddress(addr)
+	if r.suggested[addr] {
+		return
+	}
+	if r.suggested == nil {
+		r.suggested = map[string]bool{}
+	}
+	r.suggested[addr] = true
+	if r.st.Prospective[addr] == nil && len(r.st.Prospective) >= MaxSuggestions {
+		r.dropped++
+		return
+	}
 	s := store.Suggestion{Time: r.now, Reason: reason, Source: source(r.rem)}
 	if r.st.Prospective == nil {
 		r.st.Prospective = map[string][]store.Suggestion{}
@@ -334,7 +351,15 @@ func ApplyConfReply(st *store.State, rem *store.Remailer, conf *replies.ConfRepl
 			r.suggest(s.Address, "supported by "+source(rem))
 		}
 	}
+	r.addDropped()
 	return r.res
+}
+
+// addDropped reports the addresses suggest left out, in one result.
+func (r *reply) addDropped() {
+	if r.dropped > 0 {
+		r.add("", Ignored, "%d more addresses not suggested: %d suggestions held already", r.dropped, MaxSuggestions)
+	}
 }
 
 // conf stores conf, or quarantines its address or nick.
