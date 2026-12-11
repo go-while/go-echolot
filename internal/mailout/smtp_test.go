@@ -333,16 +333,19 @@ func TestSMTPAuth(t *testing.T) {
 		t.Errorf("AUTH before STARTTLS: %v", s.cmds)
 	}
 
-	// Plaintext AUTH only to this machine.
-	g := newFakeSMTP(t, func(f *fakeSMTP) { f.auth = true })
-	cfg = smtpCfg(g, "127.0.0.1")
-	cfg.UseTLS = false
-	cfg.Username, cfg.PasswordFile = "pinger", "/x"
-	if err := newTestSMTP(t, g, cfg, "s3cret", nil).Send(context.Background(), testMail()); err != nil {
-		t.Fatal(err)
-	}
-	if s := g.snapshot()[0]; s.user != "pinger" || s.authTLS {
-		t.Errorf("loopback session %+v", s)
+	// Plaintext AUTH only to this machine: all of 127.0.0.0/8, not only
+	// the names net/smtp's PlainAuth knows.
+	for _, relay := range []string{"127.0.0.1", "127.0.0.2", "localhost", "::1"} {
+		g := newFakeSMTP(t, func(f *fakeSMTP) { f.auth = true })
+		cfg = smtpCfg(g, relay)
+		cfg.UseTLS = false
+		cfg.Username, cfg.PasswordFile = "pinger", "/x"
+		if err := newTestSMTP(t, g, cfg, "s3cret", nil).Send(context.Background(), testMail()); err != nil {
+			t.Fatalf("%s: %v", relay, err)
+		}
+		if s := g.snapshot()[0]; s.user != "pinger" || s.authTLS {
+			t.Errorf("%s: loopback session %+v", relay, s)
+		}
 	}
 
 	// A login is configured, the server offers no AUTH: nothing is sent.

@@ -493,3 +493,20 @@ func TestHealthDailyStatus(t *testing.T) {
 		t.Errorf("not retried after 30 minutes: %d", len(ms))
 	}
 }
+
+// TestHealthSubjectLongestSitename: the health and daily mails of a pinger
+// with the longest sitename config allows can still be composed.
+func TestHealthSubjectLongestSitename(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	for _, l := range []health.Level{health.OK, health.Warn, health.Crit} {
+		c := health.Check{Name: "x", State: l, Detail: "d"}
+		r := health.NewReport(strings.Repeat("x", config.MaxSitename), "v", now, []health.Check{c})
+		daily, body := health.Daily(r, now)
+		digest, _ := health.Digest(r, []health.Check{c})
+		for _, s := range []string{daily, digest} {
+			if _, err := mailout.ComposeRequest("pinger@example.org", "ops@example.org", ascii(s), []byte(ascii(string(body))), now, "example.org"); err != nil {
+				t.Errorf("%s: %v", l, err)
+			}
+		}
+	}
+}

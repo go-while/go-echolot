@@ -23,6 +23,11 @@ const maxTokenSuffix = len("adminkey.") + 6 + 1 + 10 + 1 + 16
 // is at most this many hex digits.
 const maxRandomGarbage = 8192
 
+// MaxSitename bounds pinger.sitename.  It goes into the Subject of the
+// health and daily mails ("go-echolot daily status: WARN (<sitename>)"),
+// which mailout.ComposeRequest limits to 200 bytes.
+const MaxSitename = 128
+
 // maxSignInterval is the longest a signed file may go without being
 // re-signed.
 const maxSignInterval = time.Hour
@@ -45,7 +50,9 @@ func (c *Config) Validate() error {
 	}
 
 	p := c.Pinger
-	required(p.Sitename, "pinger.sitename")
+	if required(p.Sitename, "pinger.sitename") {
+		check(len(p.Sitename) <= MaxSitename, "pinger.sitename must be at most %d bytes, not %d", MaxSitename, len(p.Sitename))
+	}
 	check(slices.Contains([]string{"", "+", "-"}, p.RecipientDelimiter),
 		`pinger.recipient_delimiter must be "+", "-" or empty, not %q`, p.RecipientDelimiter)
 	if required(p.Address, "pinger.address") {
