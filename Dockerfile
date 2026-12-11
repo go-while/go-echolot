@@ -12,12 +12,14 @@
 ARG GO_IMAGE=docker.io/library/golang:1.27.5
 
 # yamn is a separate program, not a Go dependency (design §3): build it
-# from a fixed commit of go-while/yamn.  f1a0b1f has PR #72 (signature
+# from a fixed commit of go-while/yamn.  307db27 has PR #72 (signature
 # checks), #73 (yamn refuses to run as root, -V and --version excepted,
-# so the image runs as nonroot and --user must not be 0), #74 and #78.
+# so the image runs as nonroot and --user must not be 0), #74, #78, and
+# #92 (remailer.address in lower case, also in the From of the
+# encrypted mail yamn writes).
 FROM ${GO_IMAGE} AS yamn
 ARG YAMN_REPO=https://github.com/go-while/yamn
-ARG YAMN_REF=f1a0b1f68ebc01c1f327f7d8980a0613d28044a8
+ARG YAMN_REF=307db27078b7d9e3d88a2be93b6dd32d8d394a66
 WORKDIR /src
 RUN git init -q . \
  && git fetch -q --depth 1 "$YAMN_REPO" "$YAMN_REF" \
