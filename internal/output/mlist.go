@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -187,7 +188,9 @@ func checkRows(rows []Row) error {
 // advance (§4.2).  Nothing is written if a check fails.  Call it once with
 // all rows for the private directory and once with Public(rows) for the
 // public one (E:Stats.pm:683-687).  Each file is signed with sign after
-// it's written (nil: none).
+// it's written (nil: none).  A file that can't be signed keeps its old
+// signature, and the rest are still written (design §9.5); the signing
+// error is returned after them.
 func WriteStats(dir string, rows []Row, sec Sections, now time.Time, sortByLatency, meta bool, sign SignFunc) error {
 	if err := checkRows(rows); err != nil {
 		return err
@@ -206,18 +209,17 @@ func WriteStats(dir string, rows []Row, sec Sections, now time.Time, sortByLaten
 			return err
 		}
 	}
+	var signErr error
 	for _, f := range files {
 		if err := fileutil.WriteAtomic(filepath.Join(dir, f.name), f.data, filePerm); err != nil {
 			return err
 		}
-		if err := writeSignature(dir, f.name, f.data, sign); err != nil {
-			return err
-		}
+		signErr = errors.Join(signErr, writeSignature(dir, f.name, f.data, sign))
 		if meta {
 			if err := writeMeta(dir, f.name, now.Add(StatsMetaExpiry)); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return signErr
 }

@@ -71,3 +71,32 @@ func TestWriteSignature(t *testing.T) {
 		t.Errorf("sign error: %v", err)
 	}
 }
+
+// TestSignFailsFilesStillWritten: a file that can't be signed (the clock
+// went back, design §9.5) keeps its old signature, and the files after it
+// and the .meta files are still written.
+func TestSignFailsFilesStillWritten(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	boom := errors.New("not signed")
+	sign := func(string, []byte) ([]byte, error) { return nil, boom }
+	for _, n := range []string{"pubring.mix", "type2.list", "mlist2.txt", "mlist.txt"} {
+		os.WriteFile(filepath.Join(dir, n+SigSuffix), []byte("old"), 0o644)
+	}
+	if _, err := WriteKeyrings(dir, nil, now, true, time.Hour, sign); !errors.Is(err, boom) {
+		t.Errorf("keyrings: %v", err)
+	}
+	if err := WriteStats(dir, nil, Sections{}, now, false, true, sign); !errors.Is(err, boom) {
+		t.Errorf("stats: %v", err)
+	}
+	for _, n := range []string{"pubring.mix", "type2.list", "mlist2.txt", "mlist.txt"} {
+		for _, f := range []string{n, n + ".meta"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Errorf("%s not written: %v", f, err)
+			}
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, n+SigSuffix)); string(b) != "old" {
+			t.Errorf("%s: old signature not kept: %q", n, b)
+		}
+	}
+}

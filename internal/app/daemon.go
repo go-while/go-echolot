@@ -320,13 +320,25 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 }
 
 // tokenTime returns the time for a new token of kind for remailer id:
-// now, but always later than the last one, so no token address is ever
-// used twice (yamn answers each address once a day, §9.4).
+// now, but later than the last one, so no token address is used twice
+// (yamn answers each address once a day, §9.4), unless the clock goes
+// back by more than token.MaxFuture/2.  Then it starts again from now,
+// as a restart does, and a token from before the step can come again:
+// yamn may then not answer such a request that day, and it is sent again
+// later.  Pings are matched by their journal id, not the token alone.
 func (d *Daemon) tokenTime(kind token.Kind, id int) time.Time {
 	d.tokMu.Lock()
 	defer d.tokMu.Unlock()
 	k := fmt.Sprintf("%s.%d", kind, id)
-	t := max(d.clock.Now().Unix(), d.lastTok[k]+1)
+	now := d.clock.Now().Unix()
+	t := max(now, d.lastTok[k]+1)
+	// After the clock went back, start again from now, as a restart does:
+	// a token too far ahead would be refused as from the future when its
+	// reply comes (token.MaxFuture), and the ping would count as lost.
+	if time.Duration(t-now)*time.Second > token.MaxFuture/2 {
+		d.log.Warn("the clock went back: token times start again from now", "kind", kind, "ahead", time.Duration(t-now)*time.Second)
+		t = now
+	}
 	d.lastTok[k] = t
 	return time.Unix(t, 0).UTC()
 }
@@ -503,10 +515,10 @@ func (d *Daemon) BuildKeys(at time.Time) {
 			continue
 		}
 		changed, err := output.WriteKeyrings(w.dir, w.ks, at, d.cfg.Compat.MetaFiles, keyringMetaTTL, w.sign)
-		switch {
-		case err != nil:
-			d.log.Error("keyring not written", "dir", w.dir, "err", err)
-		case changed:
+		if err != nil {
+			d.log.Error("keyring not written or not signed", "dir", w.dir, "err", err)
+		}
+		if changed {
 			d.log.Info("keyring written", "dir", w.dir, "keys", len(w.ks))
 		}
 	}
