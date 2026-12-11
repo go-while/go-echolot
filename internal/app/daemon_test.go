@@ -520,3 +520,30 @@ func TestLegacyTokens(t *testing.T) {
 		t.Error("legacy token after its time")
 	}
 }
+
+// TestTokenTimeClockBack: after the clock steps back by more than
+// token.MaxFuture, new tokens start again from now; tokens counting on
+// from the last one would be refused as from the future when the replies
+// come, and the pings would count as lost.
+func TestTokenTimeClockBack(t *testing.T) {
+	h := newHarness(t, false)
+	t0 := h.d.tokenTime(token.KindPing, 0)
+	if t1 := h.d.tokenTime(token.KindPing, 0); !t1.Equal(t0.Add(time.Second)) {
+		t.Errorf("same second: %v, want %v", t1, t0.Add(time.Second))
+	}
+	h.clock.Jump(-2 * time.Hour)
+	tt := h.d.tokenTime(token.KindPing, 0)
+	if !tt.Equal(h.clock.Now().Truncate(time.Second)) {
+		t.Errorf("after the clock went back 2h: %v, want %v", tt, h.clock.Now())
+	}
+	addr, err := h.d.minter.Address(token.Token{Kind: token.KindPing, Time: tt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.d.minter.Verify(addr, h.clock.Now().Add(time.Minute)); err != nil {
+		t.Errorf("the reply a minute later: %v", err)
+	}
+	if !strings.Contains(h.log.String(), "the clock went back") {
+		t.Error("no warning")
+	}
+}

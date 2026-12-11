@@ -263,7 +263,7 @@ func (d *Daemon) BuildStats(at time.Time) {
 			continue
 		}
 		if err := output.WriteStats(w.dir, w.rows, w.sec, at, d.cfg.Stats.SortByLatency, d.cfg.Compat.MetaFiles, w.sign); err != nil {
-			d.log.Error("stats not written", "dir", w.dir, "err", err)
+			d.log.Error("stats not written or not signed", "dir", w.dir, "err", err)
 		}
 	}
 	// The HTML pages, public only (§7.5), from the same rows.

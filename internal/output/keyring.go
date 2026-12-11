@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -105,7 +106,9 @@ func Keyrings(st *store.State, now time.Time, requireProof bool) (public, privat
 // only if its content changed, and their .meta files if meta is set.  It
 // reports whether pubring.mix changed.  Nothing is written if a check
 // fails.  Each file is signed with sign after it's written (nil: none),
-// also when it didn't change, so its signature stays fresh.
+// also when it didn't change, so its signature stays fresh.  A file that
+// can't be signed keeps its old signature, and the rest are still written
+// (design §9.5); the signing error is returned after them.
 func WriteKeyrings(dir string, ks []replies.ParsedKey, now time.Time, meta bool, metaExpiry time.Duration, sign SignFunc) (changed bool, err error) {
 	ring, err := Pubring(ks)
 	if err != nil {
@@ -125,15 +128,11 @@ func WriteKeyrings(dir string, ks []replies.ParsedKey, now time.Time, meta bool,
 	if changed, err = writeIfChanged(dir, "pubring.mix", ring); err != nil {
 		return false, err
 	}
-	if err := writeSignature(dir, "pubring.mix", ring, sign); err != nil {
-		return changed, err
-	}
+	signErr := writeSignature(dir, "pubring.mix", ring, sign)
 	if _, err := writeIfChanged(dir, "type2.list", list); err != nil {
 		return changed, err
 	}
-	if err := writeSignature(dir, "type2.list", list, sign); err != nil {
-		return changed, err
-	}
+	signErr = errors.Join(signErr, writeSignature(dir, "type2.list", list, sign))
 	if meta {
 		for _, name := range []string{"pubring.mix", "type2.list"} {
 			if err := writeMeta(dir, name, now.Add(metaExpiry)); err != nil {
@@ -141,5 +140,5 @@ func WriteKeyrings(dir string, ks []replies.ParsedKey, now time.Time, meta bool,
 			}
 		}
 	}
-	return changed, nil
+	return changed, signErr
 }
