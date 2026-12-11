@@ -24,6 +24,9 @@ func TestValidateOK(t *testing.T) {
 		"operator +":   func(c *Config) { c.Pinger.OperatorAddress = "remops+pinger@example.org" },
 		"yamn in PATH": func(c *Config) { c.Yamn.Binary = "yamn" },
 		"tor":          func(c *Config) { c.Mail.TorSocks = "127.0.0.1:9050" },
+		"longest sitename": func(c *Config) {
+			c.Pinger.Sitename = strings.Repeat("x", MaxSitename)
+		},
 		"smtp loopback": func(c *Config) {
 			c.Mail.Method, c.Mail.SMTPRelay, c.Mail.UseTLS = MethodSMTP, "::1", false
 		},
@@ -55,6 +58,7 @@ func TestValidateErrors(t *testing.T) {
 		want string
 	}{
 		{func(c *Config) { c.Pinger.Sitename = "" }, "pinger.sitename is required"},
+		{func(c *Config) { c.Pinger.Sitename = strings.Repeat("x", MaxSitename+1) }, "pinger.sitename must be at most 128 bytes, not 129"},
 		{func(c *Config) { c.Pinger.Address = "pinger" }, `pinger.address: "pinger" isn't local@domain`},
 		{func(c *Config) { c.Pinger.Address = "a@b@example.org" }, "isn't local@domain"},
 		{func(c *Config) { c.Pinger.Address = "pin ger@example.org" }, "local part \"pin ger\" may use only"},

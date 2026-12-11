@@ -97,6 +97,9 @@ func NewSMTP(cfg config.Mail, password string, o Options) (Mailer, error) {
 	pol.verify = !loop
 	if cfg.Username != "" {
 		pol.auth = smtp.PlainAuth("", cfg.Username, password, relay)
+		if loop {
+			pol.auth = loopbackAuth{pol.auth}
+		}
 	}
 	d := &net.Dialer{Timeout: o.DialTimeout}
 	return &smtpMailer{
@@ -243,6 +246,18 @@ func session(ctx context.Context, conn net.Conn, addr string, p policy, o Option
 func is5xx(err error) bool {
 	var tp *textproto.Error
 	return errors.As(err, &tp) && tp.Code >= 500 && tp.Code <= 599
+}
+
+// loopbackAuth lets the login go without TLS to a relay on this machine.
+// net/smtp's PlainAuth allows that only for "localhost", "127.0.0.1" and
+// "::1", not for the rest of 127.0.0.0/8, which isLoopback (and yamn)
+// count as this machine too.  session only uses it for such a relay.
+type loopbackAuth struct{ smtp.Auth }
+
+func (a loopbackAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	s := *server
+	s.TLS = true
+	return a.Auth.Start(&s)
 }
 
 // isLoopback reports whether host is this machine, as yamn's
