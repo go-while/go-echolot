@@ -131,11 +131,7 @@ func (d *Daemon) sendPing(ctx context.Context, id int, addr string, k replies.Pa
 		}
 	}
 	err = d.mailer.Send(ctx, mailout.Mail{EnvelopeFrom: envelope, Rcpt: []string{hop}, Data: d.addDateID(mailData, p.Sent)})
-	switch {
-	case errors.Is(err, mailout.ErrOnionWithoutTor):
-		abort(err)
-		return fmt.Errorf("skipping .onion remailer: mail.tor_socks is not set")
-	case err != nil:
+	if err != nil {
 		return abort(err)
 	}
 	d.log.Debug("ping sent", "remailer", addr, "keyid", k.KeyID, "id", p.ID)
