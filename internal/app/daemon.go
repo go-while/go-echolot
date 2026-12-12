@@ -285,10 +285,6 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 			return failed + left
 		}
 		switch {
-		case errors.Is(err, mailout.ErrOnionWithoutTor):
-			d.log.Info("skipping .onion remailer: mail.tor_socks is not set", "remailer", q.addr)
-			failed++
-			continue
 		case errors.Is(err, mailout.ErrRateLimited):
 			d.log.Warn("mail.max_per_hour reached: requests left for their next slot", "left", len(due)-i)
 			return failed + len(due) - i

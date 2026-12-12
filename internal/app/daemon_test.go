@@ -361,11 +361,6 @@ func TestSendFailures(t *testing.T) {
 	if !strings.Contains(h.log.String(), "request not sent") {
 		t.Errorf("log:\n%s", h.log)
 	}
-	h.mailer.fail = mailout.ErrOnionWithoutTor
-	h.command("getkeyconf")
-	if !strings.Contains(h.log.String(), "mail.tor_socks is not set") {
-		t.Errorf("log:\n%s", h.log)
-	}
 }
 
 func TestRunStops(t *testing.T) {
