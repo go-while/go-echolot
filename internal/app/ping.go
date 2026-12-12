@@ -29,7 +29,8 @@ import (
 // Pings sends the pings due at the tick at (design §4.2, §8.3): one per
 // pingable key of every remailer with pingit, at the key's hashed slot.
 // With now set, it pings the keys of only (or of all remailers) at once:
-// sendpings.  It returns how many were not sent.
+// sendpings.  It returns how many were not sent, counting the addresses
+// of only that matched nothing to ping.
 func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now bool) (failed int) {
 	type ping struct {
 		id      int
@@ -57,6 +58,13 @@ func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now boo
 			}
 		}
 	})
+	if now {
+		var queued []string
+		for _, p := range due {
+			queued = append(queued, p.addr)
+		}
+		failed = d.unmatched("sendpings: not a pinged remailer with a key to ping", only, queued)
+	}
 	withFrom := sched.WithFrom(at, s.PingInterval)
 	for i, p := range due {
 		if ctx.Err() != nil {

@@ -79,6 +79,26 @@ func TestPingCounted(t *testing.T) {
 	}
 }
 
+// TestManualUnknownAddress: getkeyconf and sendpings for an address that
+// sends nothing say so; the domain may be in any case.
+func TestManualUnknownAddress(t *testing.T) {
+	h, _, _ := pingHarness(t)
+	for _, c := range []struct{ verb, addr, want string }{
+		{"getkeyconf", "nobody@example.org", "error: 1 failed (see the log); not all requests sent"},
+		{"getkeyconf", "yamn@VIREBENT.art", "requests sent"},
+		{"sendpings", "nobody@example.org", "error: 1 failed (see the log); not all pings sent"},
+		{"sendpings", "yamn@VIREBENT.art", "pings sent"},
+	} {
+		if got := h.command(c.verb, c.addr); len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s %s said %q, want %q", c.verb, c.addr, got, c.want)
+		}
+	}
+	h.command("set", "pingit=off", "yamn@virebent.art")
+	if got := h.command("sendpings", "yamn@virebent.art"); len(got) != 1 || !strings.HasPrefix(got[0], "error: 1 failed") {
+		t.Errorf("sendpings with pingit off said %q", got)
+	}
+}
+
 // TestPingSendFailure: any send error is ours, an abort, even a 5xx.
 func TestPingSendFailure(t *testing.T) {
 	h, _, _ := pingHarness(t)
