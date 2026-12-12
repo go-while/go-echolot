@@ -233,10 +233,23 @@ func (d *Daemon) Tick(ctx context.Context, at time.Time) {
 	}
 }
 
+// unmatched logs and counts the addresses of only, as the operator typed
+// them, that queued nothing: no such remailer, or nothing to send it.
+func (d *Daemon) unmatched(msg string, only, queued []string) (n int) {
+	for _, a := range only {
+		if !slices.ContainsFunc(queued, func(q string) bool { return keys.SameAddress(a, q) }) {
+			d.log.Warn(msg, "address", a)
+			n++
+		}
+	}
+	return n
+}
+
 // Requests sends the requests due at the tick at (design §6.2, §8.3).
 // With only set, it sends key and conf requests now to those addresses
 // (or all with fetch on when only is empty and now is true): getkeyconf.
-// It returns how many were not sent or refused.
+// It returns how many were not sent or refused, counting the addresses
+// of only that matched nothing to send.
 func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now bool) (failed int) {
 	type req struct {
 		id   int
@@ -274,6 +287,13 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 			}
 		}
 	})
+	if now {
+		var queued []string
+		for _, q := range due {
+			queued = append(queued, q.addr)
+		}
+		failed = d.unmatched("getkeyconf: not a remailer with fetch on", only, queued)
+	}
 	for i, q := range due {
 		err := d.sendRequest(ctx, q.id, q.addr, q.kind)
 		if ctx.Err() != nil {
