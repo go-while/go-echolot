@@ -159,7 +159,14 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		return true
 	}
 	if why := nickProblem(r.st, rem, pk.Nick); why != "" {
-		// the key isn't touched: this line doesn't match the pins
+		// the pins aren't touched: this line doesn't match them.  A
+		// quarantined key that this line names with its own nick still
+		// counts a sighting and stays seen, or a key change that comes
+		// with a nick change waiting for the operator would never get its
+		// second sighting, and the key would stop being pinged.
+		if k.State == store.KeyStateQuarantined && k.Nick == pk.Nick {
+			r.seen(k)
+		}
 		pc := r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
 		if pc.Rejected {
 			r.add(k.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)

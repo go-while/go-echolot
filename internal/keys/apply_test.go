@@ -317,6 +317,30 @@ func TestNickChangeSightings(t *testing.T) {
 	}
 }
 
+// A new key that comes with a nick the operator has to approve: its next
+// replies count as sightings and keep it seen, or it would stop being
+// pinged and could expire before the operator answers.
+func TestQuarantinedKeyWithNickChangeStaysSeen(t *testing.T) {
+	st := newState()
+	rem := st.Remailers["yamn@mixmin.net"]
+	const id = "5f1e0d2c3b4a59687766554433221100"
+	line := "abcdefghijklm yamn@mixmin.net " + id + " 4:0.2.7 E 2026-10-22 2026-11-05"
+	tok := now.Add(-3 * time.Hour)
+	apply(st, rem.Address, tok, line)
+	k := rem.Keys[id]
+	if k == nil || k.State != store.KeyStateQuarantined || k.Sightings != 1 {
+		t.Fatalf("first reply: %+v", k)
+	}
+	pinned := rem.Nick
+	apply(st, rem.Address, tok.Add(time.Hour), line)
+	if k.Sightings != 2 || !k.LastSeen.Equal(tok.Add(time.Hour)) || k.State != store.KeyStateQuarantined || rem.Nick != pinned {
+		t.Errorf("second reply: sightings %d, last seen %s, state %s, nick %q", k.Sightings, k.LastSeen, k.State, rem.Nick)
+	}
+	if findPending(st, rem.Address, store.PendingNickChange, "abcdefghijklm") == nil {
+		t.Errorf("pending: %v", st.Pending)
+	}
+}
+
 func TestOtherAddresses(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	res := apply(st, "yamn@virebent.art", now.Add(-time.Hour),

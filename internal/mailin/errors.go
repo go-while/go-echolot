@@ -43,6 +43,15 @@ func (s *Scanner) moveToErrors(src string, delivered, now time.Time, reason Reas
 	if err != nil {
 		return err
 	}
+	// A rename keeps the whole file: cut it to MaxSize as the copy does,
+	// so mail of any size (the MTA's limit) isn't kept for the retention.
+	if fi, serr := os.Lstat(dst); serr == nil && fi.Mode().IsRegular() && fi.Size() > MaxSize {
+		if terr := os.Truncate(dst, MaxSize); terr != nil {
+			s.Log.Error("mailin: cutting a moved mail", "file", sanitize(name, 80), "err", terr)
+		} else {
+			detail += " (cut to MaxSize)"
+		}
+	}
 	// PruneErrors goes by mtime: count the retention from now, not from
 	// the delivery.
 	_ = os.Chtimes(dst, now, now)
