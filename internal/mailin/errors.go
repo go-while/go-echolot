@@ -18,8 +18,9 @@ import (
 var rename = os.Rename
 
 // moveToErrors moves src to ErrorsDir/<name> (or <name>.<n> if taken) and
-// writes <that>.reason.  Across file systems it copies at most MaxSize
-// bytes and then removes src.
+// writes <that>.reason.  A mail over MaxSize, and any mail across file
+// systems, is copied (at most MaxSize bytes) and src removed: the copy is a
+// new file, so no hard link of src is ever cut.
 func (s *Scanner) moveToErrors(src string, delivered, now time.Time, reason Reason, detail string) error {
 	name := filepath.Base(src)
 	dst := filepath.Join(s.ErrorsDir, name)
@@ -29,8 +30,13 @@ func (s *Scanner) moveToErrors(src string, delivered, now time.Time, reason Reas
 		}
 		dst = filepath.Join(s.ErrorsDir, name+"."+strconv.Itoa(i))
 	}
-	err := rename(src, dst)
-	if errors.Is(err, syscall.EXDEV) {
+	var err error
+	fi, serr := os.Lstat(src)
+	big := serr == nil && fi.Mode().IsRegular() && fi.Size() > MaxSize
+	if !big {
+		err = rename(src, dst)
+	}
+	if big || errors.Is(err, syscall.EXDEV) {
 		var truncated bool
 		truncated, err = copyFile(src, dst)
 		if err == nil {

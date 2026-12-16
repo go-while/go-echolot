@@ -725,6 +725,34 @@ func TestMoveAcrossFileSystems(t *testing.T) {
 	}
 }
 
+// On one file system a mail over MaxSize is copied and cut, as across file
+// systems; a small one is renamed.  Another hard link of the big mail (the
+// same message delivered to another mailbox) keeps all of it.
+func TestMoveCutsBigMail(t *testing.T) {
+	e := newEnv(t)
+	e.put(t, "small", "junk\n", time.Minute)
+	big := e.put(t, "big", strings.Repeat("y", MaxSize+10), 2*time.Minute)
+	other := filepath.Join(filepath.Dir(e.maildir), "other-mailbox")
+	if err := os.Link(big, other); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.scan(t); res != (Result{Rejected: 2}) {
+		t.Fatalf("result %+v", res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(e.errors, "small")); string(b) != "junk\n" {
+		t.Errorf("small %q", b)
+	}
+	if fi, err := os.Stat(filepath.Join(e.errors, "big")); err != nil || fi.Size() != MaxSize {
+		t.Errorf("big %v %v", fi, err)
+	}
+	if !strings.Contains(e.reason("big"), "cut to MaxSize") {
+		t.Errorf("reason %q", e.reason("big"))
+	}
+	if fi, err := os.Stat(other); err != nil || fi.Size() != MaxSize+10 {
+		t.Errorf("other link %v %v", fi, err)
+	}
+}
+
 func TestUnreadable(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads anything")
