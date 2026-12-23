@@ -53,8 +53,8 @@ func (c *Config) Validate() error {
 	if required(p.Sitename, "pinger.sitename") {
 		check(len(p.Sitename) <= MaxSitename, "pinger.sitename must be at most %d bytes, not %d", MaxSitename, len(p.Sitename))
 	}
-	check(slices.Contains([]string{"", "+", "-"}, p.RecipientDelimiter),
-		`pinger.recipient_delimiter must be "+", "-" or empty, not %q`, p.RecipientDelimiter)
+	check(slices.Contains([]string{"+", "-"}, p.RecipientDelimiter),
+		`pinger.recipient_delimiter must be "+" or "-" (yamn strips comment tokens), not %q`, p.RecipientDelimiter)
 	if required(p.Address, "pinger.address") {
 		if err := checkPingerAddress(p.Address, p.RecipientDelimiter); err != nil {
 			errs = append(errs, fmt.Errorf("pinger.address: %w", err))

@@ -44,7 +44,7 @@ type Config struct {
 type Pinger struct {
 	Sitename           string `ini:"sitename"`            // shown on the result pages
 	Address            string `ini:"address"`             // local part + domain for reply tokens
-	RecipientDelimiter string `ini:"recipient_delimiter"` // "+", "-", or "" for local@domain(token)
+	RecipientDelimiter string `ini:"recipient_delimiter"` // "+" or "-"
 	OperatorAddress    string `ini:"operator_address"`    // named in request mails
 }
 
