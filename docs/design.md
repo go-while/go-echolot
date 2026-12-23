@@ -465,7 +465,7 @@ e.g. pinger+key.12=1792560000=3f9a0c51d2e47b08@pinger.example.org
   - reject request and bounce tokens older than 7 d, and ping and chain-ping tokens older than 12 d.
 
   Echolot doesn't check age at all (§2.2).
-- The parser also accepts the `local@domain(token)` form used when the delimiter is empty (`E:Tools.pm:108-113, 124-131`).
+- The parser also accepts the `local@domain(token)` form used when the delimiter is empty (`E:Tools.pm:108-113, 124-131`), kept for legacy incoming replies only; `pinger.recipient_delimiter` must be `+` or `-` because `yamn` strips comment tokens.
 
 ### 6.2 Request mail
 

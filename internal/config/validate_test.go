@@ -14,16 +14,11 @@ func valid(t *testing.T) *Config {
 
 func TestValidateOK(t *testing.T) {
 	for name, edit := range map[string]func(c *Config){
-		"no delimiter":    func(c *Config) { c.Pinger.RecipientDelimiter = "" },
 		"dash delimiter":  func(c *Config) { c.Pinger.RecipientDelimiter = "-" },
 		"long local part": func(c *Config) { c.Pinger.Address = strings.Repeat("a", 20) + "@example.org" },
-		"no delim, longer": func(c *Config) {
-			c.Pinger.RecipientDelimiter = ""
-			c.Pinger.Address = strings.Repeat("a", 40) + "@example.org"
-		},
-		"operator +":   func(c *Config) { c.Pinger.OperatorAddress = "remops+pinger@example.org" },
-		"yamn in PATH": func(c *Config) { c.Yamn.Binary = "yamn" },
-		"tor":          func(c *Config) { c.Mail.TorSocks = "127.0.0.1:9050" },
+		"operator +":      func(c *Config) { c.Pinger.OperatorAddress = "remops+pinger@example.org" },
+		"yamn in PATH":    func(c *Config) { c.Yamn.Binary = "yamn" },
+		"tor":             func(c *Config) { c.Mail.TorSocks = "127.0.0.1:9050" },
 		"longest sitename": func(c *Config) {
 			c.Pinger.Sitename = strings.Repeat("x", MaxSitename)
 		},
@@ -71,6 +66,7 @@ func TestValidateErrors(t *testing.T) {
 		{func(c *Config) { c.Pinger.Address = "pinger@example.org." }, "isn't a domain name"},
 		{func(c *Config) { c.Pinger.Address = "ping-er@example.org"; c.Pinger.RecipientDelimiter = "-" }, "contains the recipient delimiter"},
 		{func(c *Config) { c.Pinger.Address = strings.Repeat("a", 21) + "@example.org" }, "too long"},
+		{func(c *Config) { c.Pinger.RecipientDelimiter = "" }, "pinger.recipient_delimiter must be"},
 		{func(c *Config) { c.Pinger.RecipientDelimiter = "=" }, "pinger.recipient_delimiter must be"},
 		{func(c *Config) { c.Pinger.OperatorAddress = "" }, "pinger.operator_address is required"},
 		{func(c *Config) { c.Pinger.OperatorAddress = "Remops <remops@example.org>" }, "pinger.operator_address must be a plain address"},
