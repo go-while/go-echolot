@@ -51,6 +51,9 @@ func TestStateCommands(t *testing.T) {
 	if code, _, _ := runCmd("buildkeys", "--config", cfg, "x"); code != 2 {
 		t.Errorf("buildkeys with an argument: %d", code)
 	}
+	if code, _, _ := runCmd("sendchainpings", "--config", cfg); code != 2 {
+		t.Errorf("sendchainpings without arguments: %d", code)
+	}
 	if code, out, errOut := runCmd("buildkeys", "--config", cfg); code != 0 || !strings.Contains(out, "keyrings built") {
 		t.Errorf("buildkeys: %d %q %q", code, out, errOut)
 	}
