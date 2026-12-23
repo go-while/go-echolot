@@ -196,7 +196,7 @@ func (d *Daemon) receiveChainPing(tok token.Token, m *mailin.Message) error {
 // private mlist2.txt rows of this stats run: their reliability and
 // latency judge the chains.
 func (d *Daemon) chainSections(rows []output.Row, at time.Time) (pub, priv output.Sections) {
-	if d.chainAt.IsZero() || at.Sub(d.chainAt) >= chain.Update {
+	if d.chainAt.IsZero() || at.Before(d.chainAt) || at.Sub(d.chainAt) >= chain.Update {
 		rems := make([]chain.Remailer, len(rows))
 		for i, r := range rows {
 			rems[i] = chain.Remailer{Addr: r.Address, Nick: r.Nick, ListIt: r.ListIt,

@@ -542,3 +542,20 @@ func TestTokenTimeClockBack(t *testing.T) {
 		t.Error("no warning")
 	}
 }
+
+// TestChainSectionsClockStepBack: after the clock steps back, broken
+// chains are re-evaluated instead of staying frozen until the clock
+// catches up to the old d.chainAt.
+func TestChainSectionsClockStepBack(t *testing.T) {
+	h := newHarness(t, false)
+	t1 := e2eStart
+	h.d.BuildStats(t1)
+	if !h.d.chainAt.Equal(t1) {
+		t.Fatalf("chainAt after first BuildStats = %v, want %v", h.d.chainAt, t1)
+	}
+	t2 := t1.Add(-6 * time.Hour)
+	h.d.BuildStats(t2)
+	if !h.d.chainAt.Equal(t2) {
+		t.Errorf("chainAt after backward clock step = %v, want %v", h.d.chainAt, t2)
+	}
+}
