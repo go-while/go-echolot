@@ -206,6 +206,9 @@ func stateCmd(verb string) func(args []string, stdout, stderr io.Writer) error {
 			}
 		} else if (verb == "buildkeys" || verb == "buildstats") && len(rest) > 0 {
 			return usageError(stderr, verb, rest[0])
+		} else if verb == "sendchainpings" && len(rest) == 0 {
+			fmt.Fprintln(stderr, "usage: go-echolot sendchainpings [--config file] <a>:<b>... | all")
+			return errUsage
 		}
 		log, closer, err := newLogger(cfg, stderr)
 		if err != nil {
