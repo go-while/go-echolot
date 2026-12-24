@@ -278,7 +278,7 @@ func TestHealthPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	up := true
+	up, ringUp := true, true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ua := r.Header.Get("User-Agent"); !strings.HasPrefix(ua, "go-echolot/") {
 			t.Errorf("User-Agent %q", ua)
@@ -291,6 +291,10 @@ func TestHealthPeers(t *testing.T) {
 			}
 			fmt.Fprint(w, mlist(now.Add(-time.Hour)))
 		case "/fresh/pubring.mix", "/stale/pubring.mix":
+			if !ringUp {
+				http.Error(w, "down", http.StatusBadGateway)
+				return
+			}
 			w.Write(ring)
 		case "/stale/mlist2.txt":
 			fmt.Fprint(w, mlist(now.Add(-7*time.Hour)))
@@ -327,6 +331,16 @@ func TestHealthPeers(t *testing.T) {
 	h.d.CheckPeers(context.Background(), h.clock.Now())
 	h.wantCheck("peer_fresh", health.Warn, "generated 26h ago; the last fetch failed: ")
 	h.wantCheck("key_agreement", health.OK, "no disagreements; not compared (stale): fresh, stale, down")
+	// Its mlist2.txt comes back, its pubring doesn't: what it disagreed on
+	// before it went stale stays gone.
+	h.st.Update(func(st *store.State) error {
+		st.Health.Peers["fresh"].Keys = []string{"old"}
+		return nil
+	})
+	up, ringUp, now = true, false, h.clock.Now()
+	h.d.CheckPeers(context.Background(), now)
+	h.wantCheck("peer_fresh", health.OK, "generated 1h ago")
+	h.wantCheck("key_agreement", health.OK, "no disagreements")
 	// A peer taken out of the config is forgotten.
 	h.cfg.Peers = h.cfg.Peers[:1]
 	h.restart()

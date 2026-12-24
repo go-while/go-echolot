@@ -492,6 +492,9 @@ func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 				ps = &store.PeerStatus{}
 				hs.Peers[p.Name] = ps
 			}
+			if (health.Peer{Generated: ps.Generated}).Stale(at) {
+				ps.Keys = nil // from before it went stale
+			}
 			ps.Checked = at.UTC()
 			ps.Err = ""
 			if res.err != nil {
