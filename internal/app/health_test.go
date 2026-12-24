@@ -278,7 +278,7 @@ func TestHealthPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	up := true
+	up, ringUp := true, true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ua := r.Header.Get("User-Agent"); !strings.HasPrefix(ua, "go-echolot/") {
 			t.Errorf("User-Agent %q", ua)
@@ -290,7 +290,11 @@ func TestHealthPeers(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, mlist(now.Add(-time.Hour)))
-		case "/fresh/pubring.mix":
+		case "/fresh/pubring.mix", "/stale/pubring.mix":
+			if !ringUp {
+				http.Error(w, "down", http.StatusBadGateway)
+				return
+			}
 			w.Write(ring)
 		case "/stale/mlist2.txt":
 			fmt.Fprint(w, mlist(now.Add(-7*time.Hour)))
@@ -310,18 +314,33 @@ func TestHealthPeers(t *testing.T) {
 	h.wantCheck("peer_fresh", health.OK, "generated 1h ago")
 	h.wantCheck("peer_stale", health.Warn, "generated 7h ago")
 	h.wantCheck("peer_down", health.Warn, "never fetched: "+srv.URL+"/down/mlist2.txt: 404 Not Found")
-	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art ours "+real+", theirs "+forged)
-	if !strings.Contains(h.log.String(), "peer key disagreement") {
-		t.Error("the disagreement isn't logged")
+	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art ours "+real+", theirs "+forged+"; not compared (stale): stale, down")
+	if n := strings.Count(h.log.String(), "peer key disagreement"); n != 1 {
+		t.Errorf("%d disagreements logged, want fresh's only", n)
 	}
+	h.st.View(func(st *store.State) {
+		if k := st.Health.Peers["stale"].Keys; k != nil {
+			t.Errorf("stale's keys kept: %q", k)
+		}
+	})
 
 	// fresh goes down: it ages from its last good fetch, over a restart.
 	up = false
 	h.clock.Advance(25 * time.Hour)
 	h.restart()
 	h.d.CheckPeers(context.Background(), h.clock.Now())
-	h.wantCheck("peer_fresh", health.Crit, "generated 26h ago; the last fetch failed: ")
-	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art") // kept: the pubring still came
+	h.wantCheck("peer_fresh", health.Warn, "generated 26h ago; the last fetch failed: ")
+	h.wantCheck("key_agreement", health.OK, "no disagreements; not compared (stale): fresh, stale, down")
+	// Its mlist2.txt comes back, its pubring doesn't: what it disagreed on
+	// before it went stale stays gone.
+	h.st.Update(func(st *store.State) error {
+		st.Health.Peers["fresh"].Keys = []string{"old"}
+		return nil
+	})
+	up, ringUp, now = true, false, h.clock.Now()
+	h.d.CheckPeers(context.Background(), now)
+	h.wantCheck("peer_fresh", health.OK, "generated 1h ago")
+	h.wantCheck("key_agreement", health.OK, "no disagreements")
 	// A peer taken out of the config is forgotten.
 	h.cfg.Peers = h.cfg.Peers[:1]
 	h.restart()
@@ -402,7 +421,7 @@ func TestPeerFuture(t *testing.T) {
 	up = false
 	h.clock.Advance(25 * time.Hour)
 	h.d.CheckPeers(context.Background(), h.clock.Now())
-	h.wantCheck("peer_ahead", health.Crit, "generated 25h ago")
+	h.wantCheck("peer_ahead", health.Warn, "generated 25h ago")
 }
 
 func TestHealthDailyStatus(t *testing.T) {
