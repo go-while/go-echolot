@@ -93,7 +93,8 @@ func TestParseMlist2(t *testing.T) {
 	if r := rows["gamma"]; r.latency != 65*time.Minute || r.uptime != 99 {
 		t.Errorf("gamma %+v", r)
 	}
-	for _, bad := range []string{"no table\n", "-----\nalpha x :0 y 1%\n", "-----\nalpha x :03 y 100\n", "-----\nshort line\n"} {
+	for _, bad := range []string{"no table\n", "-----\nalpha x :0 y 1%\n", "-----\nalpha x :03 y 100\n", "-----\nshort line\n",
+		"-----\nalpha x :03 y -1.0%\n", "-----\nalpha x :03 y NaN%\n", "-----\nalpha x :03 y 100.1%\n"} {
 		if _, _, err := parseMlist2([]byte(bad)); err == nil {
 			t.Errorf("%q: no error", bad)
 		}

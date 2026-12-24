@@ -69,6 +69,14 @@ func TestSummary(t *testing.T) {
 		t.Errorf("a key ours listed first is listed:\n%s", got)
 	}
 
+	// 2.0 points are within the bounds, a missing pubring.mix is no match,
+	// and a very long line is read.
+	edge := "=== 2026-12-01 00:25 UTC\n  alpha          65.4%   63.4%   +2.0     :03    :04  -25%  \n" +
+		"only in theirs: " + strings.Repeat("x, ", 100_000) + "y\n"
+	if _, got := sum(edge, now); !strings.Contains(got, "  alpha            1      +2.0    -1 min   -25%  -\n") {
+		t.Errorf("edge cases:\n%s", got)
+	}
+
 	// Too few hours.
 	if code, got := sum(good, now.Add(6*time.Hour)); code != 1 || !strings.Contains(got, "18 of 24 hours") || !strings.Contains(got, "FAIL (") {
 		t.Errorf("6 hours missing: exit %d\n%s", code, got)

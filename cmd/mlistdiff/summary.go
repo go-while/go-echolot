@@ -29,7 +29,8 @@ var (
 
 // deltas are one remailer's differences, ours minus theirs, one per run.
 type deltas struct {
-	runs, keysDiffer     int
+	runs                 int
+	keyRuns, keysDiffer  int       // runs with both pubrings, and with other keys
 	uptime, latency, pct []float64 // points, minutes, percent
 }
 
@@ -47,6 +48,7 @@ func summary(w io.Writer, log io.Reader, days int, b bounds, now time.Time) (boo
 	keys := map[string]keyTimes{}
 	latest := map[string]time.Time{} // the run keys[k] is from
 	sc := bufio.NewScanner(log)
+	sc.Buffer(nil, 2*maxFile) // "only in theirs:" names all of a file's remailers
 	for sc.Scan() {
 		line := sc.Text()
 		if m := runLine.FindStringSubmatch(line); m != nil {
@@ -101,7 +103,11 @@ func summary(w io.Writer, log io.Reader, days int, b bounds, now time.Time) (boo
 		if len(d.latency) > 0 {
 			latD, pctD = fmt.Sprintf("%+.0f min", lat), fmt.Sprintf("%+.0f%%", pct)
 		}
-		fmt.Fprintf(w, "%s %-12s %5d  %+8.1f  %8s %6s  %d%% of runs\n", mark, n, d.runs, up, latD, pctD, 100*d.keysDiffer/d.runs)
+		keysD := "-"
+		if d.keyRuns > 0 {
+			keysD = fmt.Sprintf("%d%% of runs", 100*d.keysDiffer/d.keyRuns)
+		}
+		fmt.Fprintf(w, "%s %-12s %5d  %+8.1f  %8s %6s  %s\n", mark, n, d.runs, up, latD, pctD, keysD)
 	}
 	summarizeKeys(w, keys, from)
 	verdict := "PASS"
@@ -127,11 +133,14 @@ func (d *deltas) add(m []string) error {
 		}
 	}
 	d.runs++
-	d.uptime = append(d.uptime, up[0]-up[1])
+	d.uptime = append(d.uptime, math.Round(10*(up[0]-up[1]))/10) // as exact as the log's one decimal
 	if lat[0] != noLatency && lat[1] != noLatency && lat[1] > 0 {
 		diff := (lat[0] - lat[1]).Minutes()
 		d.latency = append(d.latency, diff)
 		d.pct = append(d.pct, 100*diff/lat[1].Minutes())
+	}
+	if m[6] != "" { // empty: a pubring.mix was missing
+		d.keyRuns++
 	}
 	if strings.HasPrefix(m[6], "ours ") {
 		d.keysDiffer++
