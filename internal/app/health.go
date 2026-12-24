@@ -510,6 +510,9 @@ func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 			} else {
 				ps.Keys = res.keys
 			}
+			if (health.Peer{Generated: ps.Generated}).Stale(at) {
+				ps.Keys, results[i].keys = nil, nil // old keys: not compared
+			}
 		}
 		return nil
 	})

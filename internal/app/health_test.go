@@ -311,9 +311,14 @@ func TestHealthPeers(t *testing.T) {
 	h.wantCheck("peer_stale", health.Warn, "generated 7h ago")
 	h.wantCheck("peer_down", health.Warn, "never fetched: "+srv.URL+"/down/mlist2.txt: 404 Not Found")
 	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art ours "+real+", theirs "+forged+"; not compared (stale): stale, down")
-	if !strings.Contains(h.log.String(), "peer key disagreement") {
-		t.Error("the disagreement isn't logged")
+	if n := strings.Count(h.log.String(), "peer key disagreement"); n != 1 {
+		t.Errorf("%d disagreements logged, want fresh's only", n)
 	}
+	h.st.View(func(st *store.State) {
+		if k := st.Health.Peers["stale"].Keys; k != nil {
+			t.Errorf("stale's keys kept: %q", k)
+		}
+	})
 
 	// fresh goes down: it ages from its last good fetch, over a restart.
 	up = false
