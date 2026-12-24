@@ -23,7 +23,7 @@ const stampLayout = "2006-01-02 15:04"
 // starts each run, and what report and rotations print.
 var (
 	runLine = regexp.MustCompile(`^=== (\d{4}-\d\d-\d\d \d\d:\d\d) UTC$`)
-	rowLine = regexp.MustCompile(`^[! ] (\S+) +([\d.]+)% +([\d.]+)% +\S+ +(\S+) +(\S+) +\S+  (.*)$`)
+	rowLine = regexp.MustCompile(`^[! ] (\S+) +(-?[\d.]+)% +(-?[\d.]+)% +\S+ +(\S+) +(\S+) +\S+  (.*)$`)
 	keyLine = regexp.MustCompile(`^  (\S+) +([0-9a-f]{8})  ours (.{16})  theirs (.{16})  `)
 )
 
@@ -95,6 +95,7 @@ func summary(w io.Writer, log io.Reader, days int, b bounds, now time.Time) (boo
 	for _, n := range slices.Sorted(maps.Keys(rows)) {
 		d := rows[n]
 		up, lat, pct := median(d.uptime), median(d.latency), median(d.pct)
+		up = math.Round(20*up) / 20 // of one-decimal values: exact in 0.05 steps
 		mark := " "
 		if math.Abs(up) > b.rel || (math.Abs(pct) > b.latPct && math.Abs(lat) > b.latMin.Minutes()) {
 			mark, pass = "!", false
@@ -133,7 +134,7 @@ func (d *deltas) add(m []string) error {
 		}
 	}
 	d.runs++
-	d.uptime = append(d.uptime, math.Round(10*(up[0]-up[1]))/10) // as exact as the log's one decimal
+	d.uptime = append(d.uptime, up[0]-up[1])
 	if lat[0] != noLatency && lat[1] != noLatency && lat[1] > 0 {
 		diff := (lat[0] - lat[1]).Minutes()
 		d.latency = append(d.latency, diff)
