@@ -179,7 +179,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		expiring, pending []string
 		bounces           map[string]time.Time
 		peers             = map[string]health.Peer{}
-		disagree          []string
+		disagree, stale   []string
 	)
 	d.st.View(func(st *store.State) {
 		for _, r := range st.Remailers {
@@ -214,7 +214,12 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 			bounces = maps.Clone(st.Health.Bounces)
 			for _, p := range d.cfg.Peers {
 				if ps := st.Health.Peers[p.Name]; ps != nil {
-					peers[p.Name] = health.Peer{Checked: ps.Checked, Generated: ps.Generated, Err: ps.Err}
+					peer := health.Peer{Checked: ps.Checked, Generated: ps.Generated, Err: ps.Err}
+					peers[p.Name] = peer
+					if peer.Stale(now) {
+						stale = append(stale, p.Name)
+						continue
+					}
 					for _, k := range ps.Keys {
 						disagree = append(disagree, p.Name+": "+k)
 					}
@@ -244,7 +249,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		checks = append(checks, health.PeerCheck(p.Name, peers[p.Name], now))
 	}
 	if len(d.cfg.Peers) > 0 {
-		checks = append(checks, health.PeerKeys(disagree))
+		checks = append(checks, health.PeerKeys(disagree, stale))
 	}
 	return checks
 }

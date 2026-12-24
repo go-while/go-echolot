@@ -116,8 +116,8 @@ func TestOthers(t *testing.T) {
 	if c := Disk("results", 1, 1, nil); c.Name != "disk_results" {
 		t.Errorf("name %q", c.Name)
 	}
-	want(t, PeerKeys(nil), OK, "agree")
-	want(t, PeerKeys([]string{"mixmin: a@b ours 1, theirs 2"}), OK, "1 disagreements")
+	want(t, PeerKeys(nil, nil), OK, "no disagreements")
+	want(t, PeerKeys([]string{"mixmin: a@b ours 1, theirs 2"}, []string{"frell"}), OK, "theirs 2; not compared (stale): frell")
 }
 
 func TestList(t *testing.T) {
@@ -137,7 +137,7 @@ func TestPeerCheck(t *testing.T) {
 	want(t, PeerCheck("m", Peer{Checked: t0, Generated: t0.Add(-7 * time.Hour)}, t0), Warn, "7h")
 	// Down since: its last good fetch ages.
 	c := PeerCheck("m", Peer{Checked: t0, Generated: t0.Add(-25 * time.Hour), Err: "refused"}, t0)
-	want(t, c, Crit, "generated 25h ago; the last fetch failed: refused")
+	want(t, c, Warn, "generated 25h ago; the last fetch failed: refused")
 	if c.Name != "peer_m" {
 		t.Errorf("name %q", c.Name)
 	}

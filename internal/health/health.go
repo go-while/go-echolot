@@ -45,7 +45,6 @@ const (
 
 	PeerInterval = time.Hour // how often the peers' files are fetched
 	PeerWarn     = 6 * time.Hour
-	PeerCrit     = 24 * time.Hour
 
 	NotifyEvery = 6 * time.Hour // at most one mail per check in this time
 
@@ -316,9 +315,13 @@ type Peer struct {
 	Err       string    // the last attempt's error
 }
 
+// Stale reports whether the peer's files are too old to compare with ours.
+func (p Peer) Stale(now time.Time) bool { return now.Sub(p.Generated) > PeerWarn }
+
 // PeerCheck checks the peer pinger name: how old its mlist2.txt was at
 // the last good fetch.  A peer that can't be fetched ages from its last
-// good fetch, so a host that is down goes warn and crit too.
+// good fetch, so a host that is down goes warn too.  Never crit: a peer's
+// trouble must not hide our own.
 func PeerCheck(name string, p Peer, now time.Time) Check {
 	name = "peer_" + name
 	switch {
@@ -327,23 +330,30 @@ func PeerCheck(name string, p Peer, now time.Time) Check {
 	case p.Generated.IsZero():
 		return check(name, Warn, "never fetched: %s", p.Err)
 	}
-	age := now.Sub(p.Generated)
-	c := check(name, level(age, PeerWarn, PeerCrit), "mlist2.txt generated %s ago", Dur(age))
+	l := OK
+	if p.Stale(now) {
+		l = Warn
+	}
+	c := check(name, l, "mlist2.txt generated %s ago", Dur(now.Sub(p.Generated)))
 	if p.Err != "" {
 		c.Detail += "; the last fetch failed: " + p.Err
 	}
 	return c
 }
 
-// PeerKeys reports the peers' key disagreements with our public keyring.
+// PeerKeys reports the peers' key disagreements with our public keyring,
+// and the stale peers, whose old keys aren't compared.
 // It's information only: always ok.  (Not "peer_keys": that would be the
 // check of a [peer keys].)
-func PeerKeys(disagree []string) Check {
-	const name = "key_agreement"
+func PeerKeys(disagree, stale []string) Check {
+	c := check("key_agreement", OK, "no disagreements")
 	if len(disagree) > 0 {
-		return check(name, OK, "%d disagreements: %s", len(disagree), list(disagree))
+		c.Detail = fmt.Sprintf("%d disagreements: %s", len(disagree), list(disagree))
 	}
-	return check(name, OK, "the peers' keyrings agree with ours")
+	if len(stale) > 0 {
+		c.Detail += "; not compared (stale): " + list(stale)
+	}
+	return c
 }
 
 // Report is the content of status.json.
