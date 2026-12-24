@@ -71,7 +71,7 @@ func parseRow(line string) (string, row, error) {
 		return "", row{}, fmt.Errorf("mlist2.txt: %q: %w", line, err)
 	}
 	up, err := strconv.ParseFloat(strings.TrimSuffix(f[4], "%"), 64)
-	if err != nil || !strings.HasSuffix(f[4], "%") {
+	if err != nil || !strings.HasSuffix(f[4], "%") || !(up >= 0 && up <= 100) {
 		return "", row{}, fmt.Errorf("mlist2.txt: %q: bad uptime %q", line, f[4])
 	}
 	return f[0], row{latency: lat, uptime: up, options: strings.Join(f[5:], " ")}, nil

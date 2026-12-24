@@ -1310,6 +1310,7 @@ Structured `log/slog` with text output, to stderr (journald) or a file; levels d
    - **Compare only full windows.** Latency and reliability are medians and averages over the last 12 days. A pinger started fresh covers fewer days until its window is full, so its overall figures differ from a peer's even when they measure the same thing; compare the per-day history columns for the days both cover instead.
      - Seen on mbox-mo1 (fresh start 2026-10-25): on 10-28 our latencies were 3–13 min lower than mixmin's, virebent's and theremailer's on all 6 remailers, while for the 3 days both cover the per-day columns agreed (e.g. `000` for yamn). The peers' medians included 9 slower days before our start. Overall figures are comparable from about 11-06.
    - On mbox-mo1, `/etc/cron.d/mlistdiff` runs `mlistdiff -state` hourly against each peer and appends to `/var/log/mlistdiff/<peer>.log`, so rotation pickup is recorded as it happens.
+   - `zcat -f /var/log/mlistdiff/mixmin.log* | mlistdiff -summary 14` sums up the last 14 days of one peer's log: per remailer the median uptime and latency difference, who listed new keys first, and PASS (exit 0) if all medians are within the bounds and at least 90 % of the hours were compared, else FAIL (exit 1).
 
 ---
 

@@ -10,6 +10,11 @@
 // OURS and THEIRS are a directory or an http(s) base URL that holds
 // mlist2.txt and pubring.mix, e.g. /var/lib/go-echolot/results or
 // https://www.mixmin.net/yamn/.
+//
+//	mlistdiff -summary DAYS < LOG
+//
+// sums up the reports of the last DAYS days in LOG, one peer's hourly log
+// with a line "=== YYYY-MM-DD HH:MM UTC" before each report.
 package main
 
 import (
@@ -36,27 +41,41 @@ const (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, time.Now()))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, time.Now()))
 }
 
 // run returns the exit status: 0 all rows within the bounds, 1 some
 // outside, 2 an error or bad usage.
-func run(args []string, stdout, stderr io.Writer, now time.Time) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time) int {
 	fs := flag.NewFlagSet("mlistdiff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	relMax := fs.Float64("rel", 2, "uptime: mark a difference of more than this many points")
 	latPct := fs.Float64("lat", 10, "latency: mark a difference of more than this many percent ...")
 	latMin := fs.Duration("latmin", 2*time.Minute, "... that is also more than this")
 	statePath := fs.String("state", "", "JSON file that records when each pinger first listed each key (run hourly)")
+	days := fs.Int("summary", 0, "sum up the last `days` days of the hourly log on stdin")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: mlistdiff [flags] OURS THEIRS")
+		fmt.Fprintln(stderr, "       mlistdiff -summary DAYS [flags] < LOG")
 		fmt.Fprintln(stderr, "OURS, THEIRS: a directory or http(s) base URL with mlist2.txt and pubring.mix")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 2 {
+	b := bounds{rel: *relMax, latPct: *latPct, latMin: *latMin}
+	if *days > 0 && fs.NArg() == 0 {
+		pass, err := summary(stdout, stdin, *days, b, now)
+		if err != nil {
+			fmt.Fprintln(stderr, "mlistdiff:", err)
+			return 2
+		}
+		if !pass {
+			return 1
+		}
+		return 0
+	}
+	if *days != 0 || fs.NArg() != 2 {
 		fs.Usage()
 		return 2
 	}
@@ -69,7 +88,6 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		}
 		sides[i] = s
 	}
-	b := bounds{rel: *relMax, latPct: *latPct, latMin: *latMin}
 	outside := report(stdout, sides[0], sides[1], b)
 	if *statePath != "" {
 		if err := rotations(stdout, *statePath, sides[0], sides[1], now); err != nil {

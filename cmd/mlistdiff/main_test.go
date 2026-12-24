@@ -93,7 +93,8 @@ func TestParseMlist2(t *testing.T) {
 	if r := rows["gamma"]; r.latency != 65*time.Minute || r.uptime != 99 {
 		t.Errorf("gamma %+v", r)
 	}
-	for _, bad := range []string{"no table\n", "-----\nalpha x :0 y 1%\n", "-----\nalpha x :03 y 100\n", "-----\nshort line\n"} {
+	for _, bad := range []string{"no table\n", "-----\nalpha x :0 y 1%\n", "-----\nalpha x :03 y 100\n", "-----\nshort line\n",
+		"-----\nalpha x :03 y -1.0%\n", "-----\nalpha x :03 y NaN%\n", "-----\nalpha x :03 y 100.1%\n"} {
 		if _, _, err := parseMlist2([]byte(bad)); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
@@ -117,7 +118,7 @@ func TestReport(t *testing.T) {
 	a := dir(t, mlistA, pubring(alpha, gamma1))
 	b := dir(t, mlistB, pubring(alpha, gamma2))
 	var out, errb bytes.Buffer
-	if code := run([]string{a, b}, &out, &errb, time.Now()); code != 1 {
+	if code := run([]string{a, b}, nil, &out, &errb, time.Now()); code != 1 {
 		t.Fatalf("exit %d, stderr %s\n%s", code, errb.String(), out.String())
 	}
 	got := out.String()
@@ -135,19 +136,19 @@ func TestReport(t *testing.T) {
 	// Wider bounds and the same keys: all within.
 	b2 := dir(t, mlistB, pubring(alpha, gamma1))
 	out.Reset()
-	if code := run([]string{"-rel", "5", "-lat", "30", a, b2}, &out, &errb, time.Now()); code != 0 {
+	if code := run([]string{"-rel", "5", "-lat", "30", a, b2}, nil, &out, &errb, time.Now()); code != 0 {
 		t.Errorf("exit %d\n%s", code, out.String())
 	}
 	// A missing pubring.mix: keys aren't compared, uptime still is.
 	out.Reset()
-	if code := run([]string{a, dir(t, mlistB, "")}, &out, &errb, time.Now()); code != 1 || !strings.Contains(out.String(), "pubring.mix: open") {
+	if code := run([]string{a, dir(t, mlistB, "")}, nil, &out, &errb, time.Now()); code != 1 || !strings.Contains(out.String(), "pubring.mix: open") {
 		t.Errorf("exit %d\n%s", code, out.String())
 	}
 	// Bad usage and a missing mlist2.txt.
-	if code := run([]string{a}, &out, &errb, time.Now()); code != 2 {
+	if code := run([]string{a}, nil, &out, &errb, time.Now()); code != 2 {
 		t.Errorf("one argument: exit %d", code)
 	}
-	if code := run([]string{a, t.TempDir()}, &out, &errb, time.Now()); code != 2 {
+	if code := run([]string{a, t.TempDir()}, nil, &out, &errb, time.Now()); code != 2 {
 		t.Errorf("no mlist2.txt: exit %d", code)
 	}
 }
@@ -163,11 +164,11 @@ func TestHTTP(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out, errb bytes.Buffer
-	code := run([]string{"-rel", "5", "-lat", "30", dir(t, mlistA, ""), srv.URL + "/yamn/"}, &out, &errb, time.Now())
+	code := run([]string{"-rel", "5", "-lat", "30", dir(t, mlistA, ""), srv.URL + "/yamn/"}, nil, &out, &errb, time.Now())
 	if code != 0 || !strings.Contains(out.String(), "/yamn/pubring.mix: 404 Not Found") {
 		t.Errorf("exit %d, stderr %s\n%s", code, errb.String(), out.String())
 	}
-	if code := run([]string{dir(t, mlistA, ""), srv.URL + "/none/"}, &out, &errb, time.Now()); code != 2 {
+	if code := run([]string{dir(t, mlistA, ""), srv.URL + "/none/"}, nil, &out, &errb, time.Now()); code != 2 {
 		t.Errorf("404 mlist2.txt: exit %d", code)
 	}
 }
@@ -180,17 +181,17 @@ func TestRotations(t *testing.T) {
 	rot, rotID := key("alpha", 4)
 	t0 := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	var out, errb bytes.Buffer
-	run([]string{"-state", state, dir(t, mlistA, pubring(old)), dir(t, mlistB, pubring(old))}, &out, &errb, t0)
+	run([]string{"-state", state, dir(t, mlistA, pubring(old)), dir(t, mlistB, pubring(old))}, nil, &out, &errb, t0)
 	if !strings.Contains(out.String(), "  none") {
 		t.Errorf("first run:\n%s", out.String())
 	}
 	out.Reset()
-	run([]string{"-state", state, dir(t, mlistA, pubring(old)), dir(t, mlistB, pubring(old, rot))}, &out, &errb, t0.Add(time.Hour))
+	run([]string{"-state", state, dir(t, mlistA, pubring(old)), dir(t, mlistB, pubring(old, rot))}, nil, &out, &errb, t0.Add(time.Hour))
 	if !strings.Contains(out.String(), "alpha        "+rotID[:8]+"  ours -                 theirs 2026-10-25 13:00  only theirs so far") {
 		t.Errorf("second run:\n%s", out.String())
 	}
 	out.Reset()
-	run([]string{"-state", state, dir(t, mlistA, pubring(rot)), dir(t, mlistB, pubring(rot))}, &out, &errb, t0.Add(2*time.Hour))
+	run([]string{"-state", state, dir(t, mlistA, pubring(rot)), dir(t, mlistB, pubring(rot))}, nil, &out, &errb, t0.Add(2*time.Hour))
 	got := out.String()
 	if !strings.Contains(got, "alpha        "+rotID[:8]+"  ours 2026-10-25 14:00  theirs 2026-10-25 13:00  theirs first by 1h0m0s") {
 		t.Errorf("third run:\n%s", got)
@@ -199,7 +200,7 @@ func TestRotations(t *testing.T) {
 		t.Errorf("the old key, listed by both in the same run, is reported:\n%s", got)
 	}
 	// Keys nobody lists for 14 days leave the state file.
-	run([]string{"-state", state, dir(t, mlistA, pubring(rot)), dir(t, mlistB, pubring(rot))}, &out, &errb, t0.Add(15*24*time.Hour))
+	run([]string{"-state", state, dir(t, mlistA, pubring(rot)), dir(t, mlistB, pubring(rot))}, nil, &out, &errb, t0.Add(15*24*time.Hour))
 	b, _ := os.ReadFile(state)
 	if strings.Contains(string(b), oldID) {
 		t.Errorf("old key still in the state:\n%s", b)
