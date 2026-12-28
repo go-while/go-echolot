@@ -304,8 +304,8 @@ func (s *Store) journalFailed(err error) error {
 	return s.jerr
 }
 
-// JournalErrors returns why the ping and the chain ping journal can't be
-// written to until a restart; nil: they can.
+// JournalErrors returns why the ping and the chain ping journal were given
+// up until a restart; nil: they weren't.
 func (s *Store) JournalErrors() (pings, chains error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

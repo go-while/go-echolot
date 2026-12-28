@@ -91,9 +91,9 @@ func TestOthers(t *testing.T) {
 	want(t, SelfTest(nil, time.Time{}, t0), OK, "not run yet")
 	want(t, SelfTest(nil, t0.Add(-time.Hour), t0), OK, "passed 1h ago")
 	want(t, SelfTest(errors.New("no yamn"), t0, t0), Crit, "no pings can be sent")
-	want(t, Journals(nil, nil), OK, "writable")
+	want(t, Journals(nil, nil), OK, "in use")
 	want(t, Journals(nil, errors.New("EIO")), Warn, "no chain pings are sent until a restart")
-	want(t, Journals(errors.New("EIO"), errors.New("EIO")), Crit, "no pings are sent until a restart")
+	want(t, Journals(errors.New("EIO"), errors.New("EIO")), Crit, "only chain pings are sent, if any, until a restart")
 	want(t, Pending(nil), OK, "none")
 	want(t, Pending([]string{"a@b: key 12"}), Warn, "1 changes in quarantine")
 	b := map[string]time.Time{"old@x": t0.Add(-25 * time.Hour), "new@x": t0.Add(-time.Hour)}
