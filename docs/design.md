@@ -826,6 +826,8 @@ The checks in §6.4, plus:
 
 Rejections are logged with a reason and kept in the thesaurus.
 
+**Limits.** A reply may be up to 1 MiB, thousands of keys, and its token can be used again for 7 days. Every stored key is pinged, so per remailer at most 8 keys (`MaxKeys`; yamn has 2 or 3) and 8 open nick and 8 open address changes (`MaxChanges`) are kept. When the places are taken, a new key replaces an expired one, else the unproven one last seen longest ago, but only one last seen in a reply to an older request; the current key, proven keys and those the operator rejected stay. So whoever has one token can fill the free places, but the remailer's next key still gets in with the reply to the next request. (Someone who reads every request and always answers first can keep a new key out; that is a mail path under someone else's control.)
+
 ### 9.2 Pinning and quarantine
 
 **Bindings:**
