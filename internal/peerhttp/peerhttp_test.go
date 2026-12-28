@@ -5,7 +5,10 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,5 +91,53 @@ func TestX25519KeyShare(t *testing.T) {
 	}
 	if gs := <-got; !slices.Contains(gs, tls.X25519) {
 		t.Errorf("key shares %v: no X25519", gs)
+	}
+}
+
+func TestRedirects(t *testing.T) {
+	hit := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer other.Close()
+	peer := http.NewServeMux()
+	peer.Handle("/same", http.RedirectHandler("/ok", http.StatusFound))
+	peer.HandleFunc("/ok", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") })
+	peer.Handle("/other", http.RedirectHandler(other.URL, http.StatusFound))
+	srv := httptest.NewServer(peer)
+	defer srv.Close()
+	c := Client(5 * time.Second)
+	resp, err := c.Get(srv.URL + "/same")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if b, _ := io.ReadAll(resp.Body); string(b) != "ok" {
+		t.Errorf("same host: %q", b)
+	}
+	if resp, err := c.Get(srv.URL + "/other"); err == nil || !strings.Contains(err.Error(), "another host") {
+		if err == nil {
+			resp.Body.Close()
+		}
+		t.Errorf("another host: %v", err)
+	}
+	if hit {
+		t.Error("the other host was asked")
+	}
+
+	for _, tc := range []struct {
+		from, to string
+		ok       bool
+	}{
+		{"https://a.example/m", "https://a.example/n", true},
+		{"http://a.example/m", "https://a.example/m", true},
+		{"https://a.example/m", "http://a.example/m", false},
+		{"https://a.example/m", "https://b.example/m", false},
+		{"http://a.example/m", "http://a.example:8080/m", false},
+		{"http://a.example/m", "http://127.0.0.1/", false},
+	} {
+		from, _ := http.NewRequest("GET", tc.from, nil)
+		to, _ := http.NewRequest("GET", tc.to, nil)
+		if err := checkRedirect(to, []*http.Request{from}); (err == nil) != tc.ok {
+			t.Errorf("%s -> %s: %v", tc.from, tc.to, err)
+		}
 	}
 }
