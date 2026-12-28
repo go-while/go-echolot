@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -95,8 +96,8 @@ func TestX25519KeyShare(t *testing.T) {
 }
 
 func TestRedirects(t *testing.T) {
-	hit := false
-	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	var hit atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit.Store(true) }))
 	defer other.Close()
 	peer := http.NewServeMux()
 	peer.Handle("/same", http.RedirectHandler("/ok", http.StatusFound))
@@ -119,7 +120,7 @@ func TestRedirects(t *testing.T) {
 		}
 		t.Errorf("another host: %v", err)
 	}
-	if hit {
+	if hit.Load() {
 		t.Error("the other host was asked")
 	}
 
@@ -129,6 +130,8 @@ func TestRedirects(t *testing.T) {
 	}{
 		{"https://a.example/m", "https://a.example/n", true},
 		{"http://a.example/m", "https://a.example/m", true},
+		{"https://a.example/m", "https://A.example:443/m", true},
+		{"http://a.example:80/m", "http://a.example/m", true},
 		{"https://a.example/m", "http://a.example/m", false},
 		{"https://a.example/m", "https://b.example/m", false},
 		{"http://a.example/m", "http://a.example:8080/m", false},
