@@ -56,7 +56,7 @@ func TestValidateErrors(t *testing.T) {
 		{func(c *Config) { c.Pinger.Sitename = strings.Repeat("x", MaxSitename+1) }, "pinger.sitename must be at most 128 bytes, not 129"},
 		{func(c *Config) { c.Pinger.Address = "pinger" }, `pinger.address: "pinger" isn't local@domain`},
 		{func(c *Config) { c.Pinger.Address = "-pinger@example.org" }, `the local part starts with "-"`}, // mailout refuses it
-		{func(c *Config) { c.Pinger.Address = "pinger@" + strings.Repeat("a23456789.", 21) + "org" }, "longer than 254"},
+		{func(c *Config) { c.Pinger.Address = "pinger@" + strings.Repeat("a23456789.", 24) + "abcdefgh" }, "longer than 254"},
 		{func(c *Config) { c.Pinger.Address = "a@b@example.org" }, "isn't local@domain"},
 		{func(c *Config) { c.Pinger.Address = "pin ger@example.org" }, "local part \"pin ger\" may use only"},
 		{func(c *Config) { c.Pinger.Address = ".pinger@example.org" }, "may use only"},
