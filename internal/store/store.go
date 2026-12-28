@@ -304,6 +304,14 @@ func (s *Store) journalFailed(err error) error {
 	return s.jerr
 }
 
+// JournalErrors returns why the ping and the chain ping journal can't be
+// written to until a restart; nil: they can.
+func (s *Store) JournalErrors() (pings, chains error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.jerr, s.cjerr
+}
+
 // appendEvents writes evs to the journal and fsyncs it.  A write that
 // fails part way is cut off, so the next one starts on a new line.
 func (s *Store) appendEvents(evs ...event) error {

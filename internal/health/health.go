@@ -251,6 +251,20 @@ func SelfTest(err error, ran, now time.Time) Check {
 	return check(name, OK, "passed %s ago", Dur(now.Sub(ran)))
 }
 
+// Journals checks that the ping and the chain ping journal can be written:
+// a ping that can't be recorded isn't sent.  pings and chains are why not;
+// they stay in the log: status.json is public.
+func Journals(pings, chains error) Check {
+	const name = "journals"
+	switch {
+	case pings != nil:
+		return check(name, Crit, "the ping journal can't be written: no pings are sent until a restart (the log has why)")
+	case chains != nil:
+		return check(name, Warn, "the chain ping journal can't be written: no chain pings are sent until a restart (the log has why)")
+	}
+	return check(name, OK, "writable")
+}
+
 // Pending checks the quarantined changes waiting (design §9.2).
 func Pending(changes []string) Check {
 	const name = "pending"

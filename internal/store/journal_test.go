@@ -379,6 +379,9 @@ func TestJournalTruncateFails(t *testing.T) {
 			t.Errorf("write after the failure: %v", err)
 		}
 	}
+	if perr, cerr := s.JournalErrors(); perr == nil || cerr != nil {
+		t.Errorf("JournalErrors: %v, %v", perr, cerr)
+	}
 	s.Close()
 	log, buf := logBuffer()
 	s, err = Open(dir, log)
@@ -386,6 +389,9 @@ func TestJournalTruncateFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	if perr, cerr := s.JournalErrors(); perr != nil || cerr != nil {
+		t.Errorf("JournalErrors after reopen: %v, %v", perr, cerr)
+	}
 	if out, _ := s.Pings("a@example.org", time.Time{}); len(out) != 1 || !strings.Contains(buf.String(), "incomplete last line") {
 		t.Errorf("after reopen: %+v\n%s", out, buf)
 	}

@@ -61,7 +61,7 @@ func TestHealthStatusFiles(t *testing.T) {
 	for _, c := range r.Checks {
 		got[c.Name] = c
 	}
-	for _, name := range []string{"mailbox_scan", "ping_replies", "send_failures", "mlist2_age", "keys", "yamn_selftest", "pending", "bounces", "disk_state", "disk_results"} {
+	for _, name := range []string{"mailbox_scan", "ping_replies", "send_failures", "mlist2_age", "keys", "yamn_selftest", "journals", "pending", "bounces", "disk_state", "disk_results"} {
 		if _, ok := got[name]; !ok {
 			t.Errorf("no check %s", name)
 		}
