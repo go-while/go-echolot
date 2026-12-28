@@ -254,6 +254,9 @@ func TestChainJournalTruncateFails(t *testing.T) {
 			t.Errorf("write after the failure: %v", err)
 		}
 	}
+	if perr, cerr := s.JournalErrors(); perr != nil || cerr == nil {
+		t.Errorf("JournalErrors: %v, %v", perr, cerr)
+	}
 	// The ping journal is unaffected.
 	if _, err := s.NewPing("a@example.org", "k", false, t0); err != nil {
 		t.Errorf("NewPing: %v", err)

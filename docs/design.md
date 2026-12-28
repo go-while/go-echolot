@@ -1101,6 +1101,7 @@ Checks run every tick (`internal/health` has the thresholds, `internal/app/healt
 | `mlist2.txt` Generated age (`mlist2_age`) | > 15 min (or 3 × `stats_interval`) | > 1 h (or 12 × `stats_interval`) |
 | Publishable keys (`keys`) | a published key expires in < 24 h with no successor | 0 keys |
 | yamn self-test (`yamn_selftest`) | — | fails |
+| Ping and chain ping journal in use (`journals`); one is given up until a restart when a failed write can't be undone | the chain ping journal is given up: no chain pings | the ping journal is given up: no pings but chain pings |
 | Pending quarantine (`pending`) | any | — |
 | Bounces for a remailer (`bounces`) | any in 24 h | — |
 | Disk free in state/results (`disk_state`, `disk_results`) | < 10 % and < 5 GiB | < 2 % and < 1 GiB |

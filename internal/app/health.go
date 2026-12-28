@@ -235,6 +235,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		health.Mlist2(gen, genErr, d.cfg.Schedule.StatsInterval, started, now),
 		health.Keys(published, expiring),
 		health.SelfTest(stErr, stRan, now),
+		health.Journals(d.st.JournalErrors()),
 		health.Pending(pending),
 		health.Bounces(bounces, now),
 	}
