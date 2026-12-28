@@ -437,6 +437,11 @@ func TestKeysBounded(t *testing.T) {
 		if rem.Keys[next] == nil || rem.Keys[cur.KeyID] != cur || len(rem.Keys) != MaxKeys {
 			t.Errorf("%s: the replay pushed out a key: %v", created, rem.Keys)
 		}
+		// nor does it show that the remailer is alive
+		rem.TTL = 1
+		if apply(st, rem.Address, stolen, keyLines(rem.Address, created, 9000, 1)...); rem.TTL != 1 {
+			t.Errorf("%s: a replay restored the TTL", created)
+		}
 		// every pending key change has its key
 		for _, pc := range st.Pending {
 			if rem.Keys[pc.New] == nil {
@@ -518,6 +523,11 @@ func TestKeysRejectedNick(t *testing.T) {
 	if len(rem.Keys) != 1 || !hasResult(res, fmt.Sprintf("%032x", 1), Rejected, "rejected by the operator") ||
 		len(st.Pending) != 1 || !st.Pending[0].LastSeen.Equal(tok) {
 		t.Errorf("%d keys, pending %v", len(rem.Keys), st.Pending)
+	}
+	// Sent again, it doesn't show that the remailer is alive.
+	rem.TTL = 1
+	if apply(st, rem.Address, tok, keyLines(rem.Address, "2026-10-22", 1, 1)...); rem.TTL != 1 {
+		t.Error("a replay restored the TTL")
 	}
 }
 

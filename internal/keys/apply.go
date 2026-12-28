@@ -48,8 +48,8 @@ func source(rem *store.Remailer) string {
 // Lines for other addresses become Suggestions and aren't stored.  The
 // others are checked (CheckKey); replays are ignored.  A new keyid is
 // accepted when it's a normal rotation with an acceptable nick, else it
-// is stored quarantined with a PendingChange.  At most MaxKeys are kept,
-// not counting those the operator rejected.
+// is stored quarantined with a PendingChange.  A new key is
+// stored only if there is room (MaxKeys).
 func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKey, tok, received, now time.Time, cfg config.Keys) []Result {
 	r := &reply{st: st, rem: rem, tok: tok.UTC(), received: received.UTC(), now: now.UTC(), cfg: cfg}
 	// yamn sends one key; with more, the older first, so a rotation inside
@@ -103,18 +103,20 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 
 	nickWhy := nickProblem(r.st, rem, pk.Nick)
-	if nickWhy != "" && slices.ContainsFunc(r.st.Pending, func(pc store.PendingChange) bool {
+	if i := slices.IndexFunc(r.st.Pending, func(pc store.PendingChange) bool {
 		return pc.Address == rem.Address && pc.Kind == store.PendingNickChange && pc.New == pk.Nick && pc.Rejected
-	}) {
+	}); nickWhy != "" && i >= 0 {
+		// Not stored: any number of keys may name it.
+		fresh := r.tok.After(r.st.Pending[i].LastSeen)
 		r.pend(store.PendingNickChange, rem.Nick, pk.Nick) // seen again
 		r.add(pk.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
-		return true // not stored: any number of keys may name it
+		return fresh
 	}
 	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
 	keyWhy := rotationProblem(cur, pk, r.now, r.cfg.RotationWindow)
 	if !r.room() {
 		r.noRoom++
-		return true
+		return false // it may be a replay: the key isn't there to tell
 	}
 	k := &store.Key{
 		KeyID: pk.KeyID, Nick: pk.Nick, Address: pk.Address, Version: pk.Version, Caps: pk.Caps,
@@ -159,7 +161,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 // held, the new key takes the place of an expired one, else of the unproven
 // one last seen longest ago, in a reply to an older request.  So one stolen
 // token, used again and again, can't keep out the remailer's next key for
-// longer than until its next reply.  The key that was current before this
+// longer than until the reply to a newer request.  The key that was current before this
 // reply stays, and the old keys of pending key changes: resolve looks at
 // when they were last seen.
 func (r *reply) room() bool {
