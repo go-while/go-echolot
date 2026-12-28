@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/go-while/go-echolot/internal/config"
 )
 
 // maxSubject bounds the Subject of a request ("remailer-adminkey" is 17).
@@ -31,7 +33,7 @@ func ComposeRequest(from, to, subject string, body []byte, now time.Time, msgIDD
 		strings.ContainsFunc(subject, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
 		return nil, fmt.Errorf("%w: Subject %q must be 1 to %d printable ASCII characters", ErrInvalid, subject, maxSubject)
 	}
-	if !validHost(msgIDDomain) {
+	if !config.IsMailHost(msgIDDomain) {
 		return nil, fmt.Errorf("%w: Message-ID domain %q is not a host name", ErrInvalid, msgIDDomain)
 	}
 	for _, c := range body {

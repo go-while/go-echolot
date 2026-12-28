@@ -219,54 +219,12 @@ func (m Mail) check() error {
 	return nil
 }
 
-// checkAddress reports an error unless addr is a plain ASCII address that
-// is safe in a header, in RCPT TO or MAIL FROM, and as a sendmail
-// argument: one "@", a dot-atom local part without "%" and "!", and a host
-// name (as yamn's validRecipient, Y-24).  This also rules out CR, LF, NUL,
-// spaces, "<", ">" and a leading "-".
+// checkAddress reports an error unless addr passes config.IsMailAddress.
 func checkAddress(what, addr string) error {
-	if !validAddress(addr) {
+	if !config.IsMailAddress(addr) {
 		return fmt.Errorf("%w: %s %q is not a plain address like name@example.org", ErrInvalid, what, addr)
 	}
 	return nil
-}
-
-func validAddress(addr string) bool {
-	local, domain, ok := strings.Cut(addr, "@")
-	if !ok || local == "" || len(local) > 64 || len(addr) > 254 || local[0] == '-' {
-		return false
-	}
-	for _, atom := range strings.Split(local, ".") {
-		if atom == "" || strings.ContainsFunc(atom, func(c rune) bool { return !isAtext(c) }) {
-			return false
-		}
-	}
-	return validHost(domain)
-}
-
-// validHost reports whether s is a host name: dot-separated labels of
-// letters, digits and inner hyphens.
-func validHost(s string) bool {
-	if s == "" || len(s) > 253 {
-		return false
-	}
-	for _, label := range strings.Split(s, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' ||
-			strings.ContainsFunc(label, func(c rune) bool { return !isAlnum(c) && c != '-' }) {
-			return false
-		}
-	}
-	return true
-}
-
-func isAlnum(c rune) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-}
-
-// isAtext reports whether c may appear in a dot-atom (RFC 5322 atext),
-// leaving out "%" and "!", which some MTAs treat as routing.
-func isAtext(c rune) bool {
-	return isAlnum(c) || strings.ContainsRune("#$&'*+-/=?^_`{|}~", c)
 }
 
 // domainOf returns the part of addr after the last "@".

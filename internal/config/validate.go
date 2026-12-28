@@ -113,7 +113,7 @@ func (c *Config) Validate() error {
 			"schedule.pubring_check_interval must be at most %s when signing is enabled, not %s", maxSignInterval, c.Schedule.PubringCheckInterval)
 	}
 
-	check(c.Health.Notify == "" || isBareAddress(c.Health.Notify),
+	check(c.Health.Notify == "" || IsMailAddress(c.Health.Notify),
 		"health.notify must be a plain address like remops@example.org, not %q", c.Health.Notify)
 	if _, _, err := c.Health.DailyStatus(); err != nil {
 		errs = append(errs, err)
@@ -283,6 +283,45 @@ func checkPingerAddress(addr, delim string) error {
 func isBareAddress(s string) bool {
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Name == "" && a.Address == s && !strings.ContainsAny(s, "<>")
+}
+
+// IsMailAddress reports whether addr is a plain ASCII address that is safe
+// in a header, in RCPT TO or MAIL FROM, and as a sendmail argument: one
+// "@", a dot-atom local part without "%" and "!", and a host name (as
+// yamn's validRecipient, Y-24).  This also rules out CR, LF, NUL, spaces,
+// "<", ">" and a leading "-".  mailout sends to no other address.
+func IsMailAddress(addr string) bool {
+	local, domain, ok := strings.Cut(addr, "@")
+	if !ok || local == "" || len(local) > 64 || len(addr) > 254 || local[0] == '-' {
+		return false
+	}
+	for _, atom := range strings.Split(local, ".") {
+		if atom == "" || strings.ContainsFunc(atom, func(c rune) bool { return !isAtext(c) }) {
+			return false
+		}
+	}
+	return IsMailHost(domain)
+}
+
+// IsMailHost reports whether s is a host name: dot-separated labels of
+// letters, digits and inner hyphens.
+func IsMailHost(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' ||
+			strings.ContainsFunc(label, func(c rune) bool { return !isAlnum(c) && c != '-' }) {
+			return false
+		}
+	}
+	return true
+}
+
+// isAtext reports whether c may appear in a dot-atom (RFC 5322 atext),
+// leaving out "%" and "!", which some MTAs treat as routing.
+func isAtext(c rune) bool {
+	return isAlnum(c) || strings.ContainsRune("#$&'*+-/=?^_`{|}~", c)
 }
 
 // isDomain reports whether s is a domain name with at least two labels.
