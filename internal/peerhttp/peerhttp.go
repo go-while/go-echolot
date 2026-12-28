@@ -4,7 +4,10 @@ package peerhttp
 
 import (
 	"crypto/tls"
+	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -20,5 +23,34 @@ var curves = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.Cu
 func Client(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{CurvePreferences: curves}
-	return &http.Client{Timeout: timeout, Transport: tr}
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: checkRedirect}
+}
+
+// checkRedirect follows a redirect only on the same host and port, or from
+// http to https on the same host: a peer mustn't make us fetch from
+// another host, such as one only this machine can reach, or without TLS
+// what we asked for with it.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	from, to := via[len(via)-1].URL, req.URL
+	upgrade := from.Scheme == "http" && to.Scheme == "https"
+	switch {
+	case len(via) >= 10:
+		return errors.New("stopped after 10 redirects")
+	case from.Scheme != to.Scheme && !upgrade:
+		return errors.New("redirect from https to http refused")
+	case strings.ToLower(from.Hostname()) != strings.ToLower(to.Hostname()) || port(from) != port(to) && !upgrade:
+		return errors.New("redirect to another host or port refused")
+	}
+	return nil
+}
+
+// port returns the port of an http or https URL.
+func port(u *url.URL) string {
+	switch {
+	case u.Port() != "":
+		return u.Port()
+	case u.Scheme == "https":
+		return "443"
+	}
+	return "80"
 }
