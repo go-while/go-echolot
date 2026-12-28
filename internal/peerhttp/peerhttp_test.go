@@ -134,6 +134,7 @@ func TestRedirects(t *testing.T) {
 		{"http://a.example:80/m", "http://a.example/m", true},
 		{"https://a.example/m", "http://a.example/m", false},
 		{"https://a.example/m", "https://b.example/m", false},
+		{"https://\u03c3.example/m", "https://\u03c2.example/m", false}, // sigmas: two names in the DNS
 		{"http://a.example/m", "http://a.example:8080/m", false},
 		{"http://a.example/m", "http://127.0.0.1/", false},
 	} {

@@ -38,7 +38,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		return errors.New("stopped after 10 redirects")
 	case from.Scheme != to.Scheme && !upgrade:
 		return errors.New("redirect from https to http refused")
-	case !strings.EqualFold(from.Hostname(), to.Hostname()) || port(from) != port(to) && !upgrade:
+	case strings.ToLower(from.Hostname()) != strings.ToLower(to.Hostname()) || port(from) != port(to) && !upgrade:
 		return errors.New("redirect to another host or port refused")
 	}
 	return nil
