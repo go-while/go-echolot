@@ -63,7 +63,7 @@ type smtpMailer struct {
 func NewSMTP(cfg config.Mail, password string, o Options) (Mailer, error) {
 	o = o.withDefaults()
 	relay := cfg.SMTPRelay
-	if !validHost(relay) && net.ParseIP(relay) == nil {
+	if !config.IsMailHost(relay) && net.ParseIP(relay) == nil {
 		return nil, fmt.Errorf("mail.smtp_relay must be a host name or IP address, not %q", relay)
 	}
 	if isOnion(relay) {

@@ -152,6 +152,10 @@ func TestValidateErrors(t *testing.T) {
 		{func(c *Config) { c.Signing.Enabled, c.Schedule.PubringCheckInterval = true, 2*time.Hour }, "schedule.pubring_check_interval must be at most 1h0m0s when signing"},
 
 		{func(c *Config) { c.Health.Notify = "remops" }, "health.notify must be a plain address"},
+		{func(c *Config) { c.Health.Notify = "rémops@example.org" }, "health.notify must be a plain address"}, // mailout refuses these too
+		{func(c *Config) { c.Health.Notify = "remops%example.org@example.net" }, "health.notify must be a plain address"},
+		{func(c *Config) { c.Health.Notify = "remops@[192.0.2.1]" }, "health.notify must be a plain address"},
+		{func(c *Config) { c.Health.Notify = strings.Repeat("a", 65) + "@example.org" }, "health.notify must be a plain address"},
 		{func(c *Config) { c.Health.DailyStatusMail = "15 24" }, `health.daily_status_mail: hour "24" must be 0 to 23`},
 		{func(c *Config) { c.Health.DailyStatusMail = "1 2 3" }, `health.daily_status_mail must be "minute [hour]"`},
 
