@@ -276,6 +276,10 @@ func checkPingerAddress(addr, delim string) error {
 	if !isDomain(domain) {
 		return fmt.Errorf("%q isn't a domain name", domain)
 	}
+	// mailout refuses other addresses, so no mail would ever go out.
+	if !IsMailAddress(addr) {
+		return fmt.Errorf("%q can't be used to send mail: the local part starts with \"-\", or the address is longer than 254 characters", addr)
+	}
 	return nil
 }
 
