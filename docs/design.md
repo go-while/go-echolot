@@ -944,7 +944,7 @@ value   = 1*( %x21-7E )                ; printable ASCII, no space (":" allowed)
 - The base64 line is shown on the index page.
 - The key and fingerprint are listed in the yamn repo (`doc/pingers.md`) through a reviewed PR. This is the trust anchor; HTTPS of the pinger is not.
 - Key rotation: the new `pinger.pub` is signed with the old key (`go-echolot sign --key old.key --valid 720h pinger.pub` → `pinger.pub.minisig`), and the doc PR is updated.
-- `go-echolot sign [--key] [--valid] FILE…` signs other files. It refuses the names of the published files (`pubring.mix`, `type2.list`, `mlist2.txt`, `mlist.txt`) wherever they are: those are the daemon's to sign, and the daemon removes the signatures of the ones it doesn't sign. `go-echolot verify [--pub KEY|FILE] FILE…` checks files as yamn does.
+- `go-echolot sign [--key] [--valid] FILE…` signs other files. It refuses the names of the published files (`pubring.mix`, `type2.list`, `mlist2.txt`, `mlist.txt`) wherever they are: those are the daemon's to sign, and the daemon removes the signatures of the ones it doesn't sign. Like the daemon, it never goes back past the old signature's timestamp, and refuses to sign more than `MaxAhead` ahead of the clock. `go-echolot verify [--pub KEY|FILE] FILE…` checks files as yamn does.
 
 **Test vectors** (`testdata/signing/`, shared with yamn's verifier tests): a test key, `pinger.pub`, `pubring.mix` and `mlist2.txt`, each signed by go-echolot and by the reference minisign 0.12 tool with the same key and trusted comment. CI installs Debian's `minisign`, verifies go-echolot's signatures with `minisign -Vm`, and runs round trips both ways with new keys (`MINISIGN_BIN`), so the format is proven against the reference tool, not only our own code.
 

@@ -39,6 +39,16 @@ func TestSigningVerbs(t *testing.T) {
 	if _, out, _ := runCmd("sign", "--config", cfg, file); !strings.Contains(out, "timestamp:1792670401 ") {
 		t.Errorf("second sign: %q", out)
 	}
+	// The clock was an hour ahead: no signature that far in the future.
+	before, _ := os.ReadFile(file + ".minisig")
+	now = func() time.Time { return t0.Add(-time.Hour) }
+	if code, _, errOut := runCmd("sign", "--config", cfg, file); code != 1 || !strings.Contains(errOut, "ahead of the clock") {
+		t.Errorf("sign with the clock an hour back: %d %q", code, errOut)
+	}
+	if after, _ := os.ReadFile(file + ".minisig"); string(after) != string(before) {
+		t.Error("the refused sign changed the signature")
+	}
+	now = func() time.Time { return t0 }
 	code, out, errOut = runCmd("verify", "--pub", key, file)
 	if code != 0 || !strings.Contains(out, "good signature") {
 		t.Errorf("verify: %d %q %q", code, out, errOut)

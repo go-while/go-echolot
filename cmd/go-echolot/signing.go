@@ -112,6 +112,12 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 				ts = t + 1
 			}
 		}
+		// As in the daemon: a signature made while the clock was ahead
+		// mustn't make this one valid for longer than --valid.
+		if ahead := time.Duration(ts-now().Unix()) * time.Second; ahead > app.MaxAhead {
+			return fmt.Errorf("%s: its old signature is dated %s ahead of the clock (at most %s): check the clock, or sign with a new key",
+				f, ahead, app.MaxAhead)
+		}
 		t := time.Unix(ts, 0).UTC()
 		tr := minisign.Trusted{Timestamp: t, File: name, Pinger: app.PingerName(cfg.Pinger.Sitename), Expires: t.Add(*valid)}
 		if err := tr.Check(); err != nil {
