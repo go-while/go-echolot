@@ -24,6 +24,7 @@ type reply struct {
 
 	suggested map[string]bool // addresses suggest saw in this reply
 	dropped   int             // new addresses suggest left out: MaxSuggestions
+	base      *store.Key      // rotationBase before this reply; room keeps it
 	noRoom    int             // new keys left out: MaxKeys
 }
 
@@ -47,7 +48,8 @@ func source(rem *store.Remailer) string {
 // Lines for other addresses become Suggestions and aren't stored.  The
 // others are checked (CheckKey); replays are ignored.  A new keyid is
 // accepted when it's a normal rotation with an acceptable nick, else it
-// is stored quarantined with a PendingChange.  At most MaxKeys are kept.
+// is stored quarantined with a PendingChange.  At most MaxKeys are kept,
+// not counting those the operator rejected.
 func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKey, tok, received, now time.Time, cfg config.Keys) []Result {
 	r := &reply{st: st, rem: rem, tok: tok.UTC(), received: received.UTC(), now: now.UTC(), cfg: cfg}
 	// yamn sends one key; with more, the older first, so a rotation inside
@@ -62,6 +64,7 @@ func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKe
 		}
 		return strings.Compare(a.KeyID, b.KeyID)
 	})
+	r.base = rotationBase(rem, r.now, cfg.RequireProof)
 	alive := false
 	for _, pk := range keys {
 		if r.key(pk) {
@@ -100,9 +103,16 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 
 	nickWhy := nickProblem(r.st, rem, pk.Nick)
+	if nickWhy != "" && slices.ContainsFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == rem.Address && pc.Kind == store.PendingNickChange && pc.New == pk.Nick && pc.Rejected
+	}) {
+		r.pend(store.PendingNickChange, rem.Nick, pk.Nick) // seen again
+		r.add(pk.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
+		return true // not stored: any number of keys may name it
+	}
 	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
 	keyWhy := rotationProblem(cur, pk, r.now, r.cfg.RotationWindow)
-	if !r.room(cur) {
+	if !r.room() {
 		r.noRoom++
 		return true
 	}
@@ -132,12 +142,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 	var why []string
 	if nickWhy != "" {
-		pc := r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
-		if pc.Rejected {
-			k.State = store.KeyStateRejected
-			r.add(k.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
-			return true
-		}
+		r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
 		why = append(why, nickWhy)
 	}
 	if keyWhy != "" {
@@ -149,13 +154,15 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 }
 
 // room reports whether rem can store another key, and makes room for it if
-// needed: every stored key is pinged, so without a limit one reply of 1 MiB
-// could use up mail.max_per_hour for all remailers.  With MaxKeys held, the
-// new key takes the place of an expired one, else of the unproven one last
-// seen longest ago, in a reply to an older request.  So one stolen token,
-// used again and again, can fill the free places but not keep out the
-// remailer's next key.  cur, the key a new one is judged against, stays.
-func (r *reply) room(cur *store.Key) bool {
+// needed: nearly every stored key is pinged, so without a limit one reply of
+// 1 MiB could use up mail.max_per_hour for all remailers.  With MaxKeys
+// held, the new key takes the place of an expired one, else of the unproven
+// one last seen longest ago, in a reply to an older request.  So one stolen
+// token, used again and again, can't keep out the remailer's next key for
+// longer than until its next reply.  The key that was current before this
+// reply stays, and the old keys of pending key changes: resolve looks at
+// when they were last seen.
+func (r *reply) room() bool {
 	n := 0
 	var out *store.Key // the one to go
 	outExpired := false
@@ -165,7 +172,7 @@ func (r *reply) room(cur *store.Key) bool {
 		}
 		n++
 		expired := !Valid(k, r.now)
-		if k == cur || !expired && (Proven(k) || !k.LastSeen.Before(r.tok)) {
+		if k == r.base || !expired && (Proven(k) || !k.LastSeen.Before(r.tok)) || r.replacing(k) {
 			continue
 		}
 		if out == nil || expired && !outExpired || expired == outExpired && keyBefore(out, k) < 0 {
@@ -184,6 +191,13 @@ func (r *reply) room(cur *store.Key) bool {
 	})
 	r.add(out.KeyID, Dropped, "makes room for a new key: %d keys held", n)
 	return true
+}
+
+// replacing reports whether a pending key change waits to replace k.
+func (r *reply) replacing(k *store.Key) bool {
+	return slices.ContainsFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == r.rem.Address && pc.Kind == store.PendingKeyChange && pc.Old == k.KeyID
+	})
 }
 
 // knownKey applies a line for a keyid rem already has.

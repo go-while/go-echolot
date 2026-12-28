@@ -297,7 +297,7 @@ func TestReject(t *testing.T) {
 	res = applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour),
 		"mixmin yamn@mixmin.net ffff0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05")
 	if !hasResult(res, "ffff0d2c3b4a59687766554433221100", Rejected, "rejected by the operator") ||
-		rem.Keys["ffff0d2c3b4a59687766554433221100"].State != store.KeyStateRejected || len(st.Pending) != 1 {
+		rem.Keys["ffff0d2c3b4a59687766554433221100"] != nil || len(st.Pending) != 1 {
 		t.Errorf("again: %v %v", res, st.Pending)
 	}
 	if res := ResolvePending(st, now.Add(48*time.Hour), cfg); len(res) != 0 || rem.Nick != "yamn" {

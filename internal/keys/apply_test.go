@@ -475,6 +475,52 @@ func TestKeysBoundedKeeps(t *testing.T) {
 	}
 }
 
+// TestKeysBoundedNoProof: without keys.require_proof, the keys of a flood
+// become current, but don't push out the one that was.
+func TestKeysBoundedNoProof(t *testing.T) {
+	c := cfg
+	c.RequireProof = false
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	var ks []replies.ParsedKey
+	for _, l := range keyLines(rem.Address, "2026-10-22", 1, 50) {
+		ks = append(ks, pk(l))
+	}
+	ApplyKeyReply(st, rem, ks, now.Add(-time.Hour), now, now, c)
+	if rem.Keys[pk(yamnLine).KeyID] == nil || len(rem.Keys) != MaxKeys {
+		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysBoundedReplacing: the old key of a pending key change isn't pushed
+// out, or the change would no longer see that it is still listed.
+func TestKeysBoundedReplacing(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+	old := key("yamn yamn@mixmin.net 00000000000000000000000000abcdef 4:0.2.7 E 2026-10-01 2026-10-20", now.Add(-6*time.Hour), store.KeyStateActive)
+	rem.Keys[old.KeyID] = old
+	st.Pending = []store.PendingChange{{Address: rem.Address, Kind: store.PendingKeyChange, Old: old.KeyID, New: pk(yamnLine).KeyID, Since: now}}
+	apply(st, rem.Address, now.Add(-time.Hour), keyLines(rem.Address, "2026-10-17", 1, 50)...)
+	if rem.Keys[old.KeyID] != old || len(rem.Keys) != MaxKeys {
+		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysRejectedNick: keys that name a nick the operator rejected aren't
+// stored, and the rejection is remembered as long as they come.
+func TestKeysRejectedNick(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn4@mixmin.net"]
+	st.Pending = []store.PendingChange{{Address: rem.Address, Kind: store.PendingNickChange, Old: "yamn4", New: "yamn", LastSeen: now.Add(-6 * time.Hour), Rejected: true}}
+	tok := now.Add(-time.Hour)
+	res := apply(st, rem.Address, tok, keyLines(rem.Address, "2026-10-22", 1, 50)...)
+	if len(rem.Keys) != 1 || !hasResult(res, fmt.Sprintf("%032x", 1), Rejected, "rejected by the operator") ||
+		len(st.Pending) != 1 || !st.Pending[0].LastSeen.Equal(tok) {
+		t.Errorf("%d keys, pending %v", len(rem.Keys), st.Pending)
+	}
+}
+
 // TestChangesBounded: the same for nick and address changes.
 func TestChangesBounded(t *testing.T) {
 	st := pinned(now.Add(-6 * time.Hour))
@@ -499,8 +545,10 @@ func TestChangesBounded(t *testing.T) {
 		t.Fatalf("%d nick, %d address changes", n, a)
 	}
 	ApplyConfReply(st, rem, conf("mix4", rem.Address), now.Add(-3*time.Hour), now, now, cfg)
+	ApplyConfReply(st, rem, conf("yamn4", "new@example.org"), now.Add(-3*time.Hour), now, now, cfg)
 	flood(stolen, 100)
-	if findPending(st, rem.Address, store.PendingNickChange, "mix4") == nil || count(store.PendingNickChange) != MaxChanges {
+	if findPending(st, rem.Address, store.PendingNickChange, "mix4") == nil || count(store.PendingNickChange) != MaxChanges ||
+		findPending(st, rem.Address, store.PendingAddressChange, "new@example.org") == nil || count(store.PendingAddressChange) != MaxChanges {
 		t.Errorf("the later change is gone: %v", st.Pending)
 	}
 }
