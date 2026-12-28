@@ -133,11 +133,15 @@ func TestReport(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
 	}
-	// Wider bounds and the same keys: all within.
+	// A wider uptime bound and the same keys: all within, as gamma's 15 min
+	// are only 19 %.
 	b2 := dir(t, mlistB, pubring(alpha, gamma1))
 	out.Reset()
-	if code := run([]string{"-rel", "5", "-lat", "30", a, b2}, nil, &out, &errb, time.Now()); code != 0 {
+	if code := run([]string{"-rel", "5", a, b2}, nil, &out, &errb, time.Now()); code != 0 {
 		t.Errorf("exit %d\n%s", code, out.String())
+	}
+	if code := run([]string{"-rel", "5", "-lat", "18", a, b2}, nil, &out, &errb, time.Now()); code != 1 {
+		t.Errorf("-lat 18: exit %d\n%s", code, out.String())
 	}
 	// A missing pubring.mix: keys aren't compared, uptime still is.
 	out.Reset()
