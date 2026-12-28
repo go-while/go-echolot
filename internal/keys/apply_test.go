@@ -403,6 +403,166 @@ func conf(nick, addr string, supported ...string) *replies.ConfReply {
 	return c
 }
 
+// keyLines makes n lines with new keyids from seed on, valid now.
+func keyLines(addr, created string, seed, n int) (ls []string) {
+	for i := range n {
+		ls = append(ls, fmt.Sprintf("yamn %s %032x 4:0.2.7 E %s 2026-11-05", addr, seed+i, created))
+	}
+	return ls
+}
+
+// TestKeysBounded: a reply with thousands of keys, sent again and again on
+// one token, neither fills the state nor keeps out the remailer's next key.
+func TestKeysBounded(t *testing.T) {
+	for _, created := range []string{
+		"2026-10-22", // later than the current key's: normal rotations
+		"2026-10-17", // before it: quarantined
+	} {
+		st := pinned(now.Add(-6 * time.Hour))
+		rem := st.Remailers["yamn@mixmin.net"]
+		cur := rem.Keys[pk(yamnLine).KeyID]
+		SetProven(cur, now)
+		stolen := now.Add(-5 * time.Hour)
+		res := apply(st, rem.Address, stolen, keyLines(rem.Address, created, 1, 2000)...)
+		if len(rem.Keys) != MaxKeys || len(st.Pending) > MaxKeys || len(res) > MaxKeys+1 ||
+			!hasResult(res, "", Ignored, fmt.Sprintf("%d new keys not stored", 2000-MaxKeys+1)) {
+			t.Fatalf("%s: %d keys, %d pending, %d results", created, len(rem.Keys), len(st.Pending), len(res))
+		}
+		next := pk(yamnNext).KeyID
+		res = apply(st, rem.Address, now.Add(-3*time.Hour), yamnLine, yamnNext)
+		if !hasResult(res, next, Rotation, "") || len(rem.Keys) != MaxKeys || len(st.Pending) > MaxKeys {
+			t.Errorf("%s: next key: %v", created, res)
+		}
+		apply(st, rem.Address, stolen, keyLines(rem.Address, created, 5000, 2000)...)
+		if rem.Keys[next] == nil || rem.Keys[cur.KeyID] != cur || len(rem.Keys) != MaxKeys {
+			t.Errorf("%s: the replay pushed out a key: %v", created, rem.Keys)
+		}
+		// nor does it show that the remailer is alive
+		rem.TTL = 1
+		if apply(st, rem.Address, stolen, keyLines(rem.Address, created, 9000, 1)...); rem.TTL != 1 {
+			t.Errorf("%s: a replay restored the TTL", created)
+		}
+		// every pending key change has its key
+		for _, pc := range st.Pending {
+			if rem.Keys[pc.New] == nil {
+				t.Errorf("%s: pending change without key: %+v", created, pc)
+			}
+		}
+	}
+}
+
+// TestKeysBoundedKeeps: a flood on a newer token pushes out unproven keys,
+// but not the current key, proven or not, nor keys the operator rejected.
+func TestKeysBoundedKeeps(t *testing.T) {
+	for _, proven := range []bool{true, false} {
+		st := pinned(now.Add(-6 * time.Hour))
+		rem := st.Remailers["yamn@mixmin.net"]
+		cur := rem.Keys[pk(yamnLine).KeyID]
+		if proven {
+			SetProven(cur, now)
+		}
+		rej := key(yamnNext, now.Add(-6*time.Hour), store.KeyStateRejected)
+		rem.Keys[rej.KeyID] = rej
+		old := key("yamn yamn@mixmin.net 00000000000000000000000000abcdef 4:0.2.7 E 2026-10-01 2026-10-20", now.Add(-2*24*time.Hour), store.KeyStateActive)
+		if proven {
+			SetProven(old, now)
+		}
+		rem.Keys[old.KeyID] = old
+		for i := range 4 {
+			apply(st, rem.Address, now.Add(time.Duration(i-5)*time.Hour), keyLines(rem.Address, "2026-10-17", 1+100*i, 50)...)
+		}
+		if rem.Keys[cur.KeyID] != cur || rem.Keys[rej.KeyID] != rej || len(rem.Keys) != MaxKeys+1 {
+			t.Errorf("proven %v: %v", proven, rem.Keys)
+		}
+		if rem.Keys[old.KeyID] != nil {
+			t.Errorf("proven %v: the expired key is still there", proven)
+		}
+	}
+}
+
+// TestKeysBoundedNoProof: without keys.require_proof, the keys of a flood
+// become current, but don't push out the one that was.
+func TestKeysBoundedNoProof(t *testing.T) {
+	c := cfg
+	c.RequireProof = false
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	var ks []replies.ParsedKey
+	for _, l := range keyLines(rem.Address, "2026-10-22", 1, 50) {
+		ks = append(ks, pk(l))
+	}
+	ApplyKeyReply(st, rem, ks, now.Add(-time.Hour), now, now, c)
+	if rem.Keys[pk(yamnLine).KeyID] == nil || len(rem.Keys) != MaxKeys {
+		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysBoundedReplacing: the old key of a pending key change isn't pushed
+// out, or the change would no longer see that it is still listed.
+func TestKeysBoundedReplacing(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+	old := key("yamn yamn@mixmin.net 00000000000000000000000000abcdef 4:0.2.7 E 2026-10-01 2026-10-20", now.Add(-6*time.Hour), store.KeyStateActive)
+	rem.Keys[old.KeyID] = old
+	st.Pending = []store.PendingChange{{Address: rem.Address, Kind: store.PendingKeyChange, Old: old.KeyID, New: pk(yamnLine).KeyID, Since: now}}
+	apply(st, rem.Address, now.Add(-time.Hour), keyLines(rem.Address, "2026-10-17", 1, 50)...)
+	if rem.Keys[old.KeyID] != old || len(rem.Keys) != MaxKeys {
+		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysRejectedNick: keys that name a nick the operator rejected aren't
+// stored, and the rejection is remembered as long as they come.
+func TestKeysRejectedNick(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn4@mixmin.net"]
+	st.Pending = []store.PendingChange{{Address: rem.Address, Kind: store.PendingNickChange, Old: "yamn4", New: "yamn", LastSeen: now.Add(-6 * time.Hour), Rejected: true}}
+	tok := now.Add(-time.Hour)
+	res := apply(st, rem.Address, tok, keyLines(rem.Address, "2026-10-22", 1, 50)...)
+	if len(rem.Keys) != 1 || !hasResult(res, fmt.Sprintf("%032x", 1), Rejected, "rejected by the operator") ||
+		len(st.Pending) != 1 || !st.Pending[0].LastSeen.Equal(tok) {
+		t.Errorf("%d keys, pending %v", len(rem.Keys), st.Pending)
+	}
+	// Sent again, it doesn't show that the remailer is alive.
+	rem.TTL = 1
+	if apply(st, rem.Address, tok, keyLines(rem.Address, "2026-10-22", 1, 1)...); rem.TTL != 1 {
+		t.Error("a replay restored the TTL")
+	}
+}
+
+// TestChangesBounded: the same for nick and address changes.
+func TestChangesBounded(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn4@mixmin.net"]
+	count := func(kind string) (n int) {
+		for _, pc := range st.Pending {
+			if pc.Kind == kind {
+				n++
+			}
+		}
+		return n
+	}
+	flood := func(tok time.Time, seed int) {
+		for i := range 50 {
+			ApplyConfReply(st, rem, conf(fmt.Sprintf("n%d", seed+i), rem.Address), tok, tok, now, cfg)
+			ApplyConfReply(st, rem, conf("yamn4", fmt.Sprintf("r%d@example.org", seed+i)), tok, tok, now, cfg)
+		}
+	}
+	stolen := now.Add(-5 * time.Hour)
+	flood(stolen, 0)
+	if n, a := count(store.PendingNickChange), count(store.PendingAddressChange); n != MaxChanges || a != MaxChanges {
+		t.Fatalf("%d nick, %d address changes", n, a)
+	}
+	ApplyConfReply(st, rem, conf("mix4", rem.Address), now.Add(-3*time.Hour), now, now, cfg)
+	ApplyConfReply(st, rem, conf("yamn4", "new@example.org"), now.Add(-3*time.Hour), now, now, cfg)
+	flood(stolen, 100)
+	if findPending(st, rem.Address, store.PendingNickChange, "mix4") == nil || count(store.PendingNickChange) != MaxChanges ||
+		findPending(st, rem.Address, store.PendingAddressChange, "new@example.org") == nil || count(store.PendingAddressChange) != MaxChanges {
+		t.Errorf("the later change is gone: %v", st.Pending)
+	}
+}
+
 // TestSuggestionsBounded: a conf reply listing thousands of addresses, each
 // twice, stores at most MaxSuggestions and gives one result per address
 // stored plus one for the rest.

@@ -24,6 +24,8 @@ type reply struct {
 
 	suggested map[string]bool // addresses suggest saw in this reply
 	dropped   int             // new addresses suggest left out: MaxSuggestions
+	base      *store.Key      // rotationBase before this reply; room keeps it
+	noRoom    int             // new keys left out: MaxKeys
 }
 
 func (r *reply) add(keyid string, d Decision, format string, args ...any) {
@@ -46,7 +48,8 @@ func source(rem *store.Remailer) string {
 // Lines for other addresses become Suggestions and aren't stored.  The
 // others are checked (CheckKey); replays are ignored.  A new keyid is
 // accepted when it's a normal rotation with an acceptable nick, else it
-// is stored quarantined with a PendingChange.
+// is stored quarantined with a PendingChange.  A new key is
+// stored only if there is room (MaxKeys).
 func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKey, tok, received, now time.Time, cfg config.Keys) []Result {
 	r := &reply{st: st, rem: rem, tok: tok.UTC(), received: received.UTC(), now: now.UTC(), cfg: cfg}
 	// yamn sends one key; with more, the older first, so a rotation inside
@@ -61,6 +64,7 @@ func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKe
 		}
 		return strings.Compare(a.KeyID, b.KeyID)
 	})
+	r.base = rotationBase(rem, r.now, cfg.RequireProof)
 	alive := false
 	for _, pk := range keys {
 		if r.key(pk) {
@@ -69,6 +73,9 @@ func ApplyKeyReply(st *store.State, rem *store.Remailer, keys []replies.ParsedKe
 	}
 	if alive && RestoreTTL(rem) {
 		r.add("", Accepted, "remailer is alive again")
+	}
+	if r.noRoom > 0 {
+		r.add("", Ignored, "%d new keys not stored: %d keys held already", r.noRoom, MaxKeys)
 	}
 	r.addDropped()
 	return r.res
@@ -96,8 +103,21 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 
 	nickWhy := nickProblem(r.st, rem, pk.Nick)
+	if i := slices.IndexFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == rem.Address && pc.Kind == store.PendingNickChange && pc.New == pk.Nick && pc.Rejected
+	}); nickWhy != "" && i >= 0 {
+		// Not stored: any number of keys may name it.
+		fresh := r.tok.After(r.st.Pending[i].LastSeen)
+		r.pend(store.PendingNickChange, rem.Nick, pk.Nick) // seen again
+		r.add(pk.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
+		return fresh
+	}
 	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
 	keyWhy := rotationProblem(cur, pk, r.now, r.cfg.RotationWindow)
+	if !r.room() {
+		r.noRoom++
+		return false // it may be a replay: the key isn't there to tell
+	}
 	k := &store.Key{
 		KeyID: pk.KeyID, Nick: pk.Nick, Address: pk.Address, Version: pk.Version, Caps: pk.Caps,
 		Created: pk.Created, Expires: pk.Expires, PK: store.PublicKey(pk.PK),
@@ -124,12 +144,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 	var why []string
 	if nickWhy != "" {
-		pc := r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
-		if pc.Rejected {
-			k.State = store.KeyStateRejected
-			r.add(k.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
-			return true
-		}
+		r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
 		why = append(why, nickWhy)
 	}
 	if keyWhy != "" {
@@ -138,6 +153,53 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	}
 	r.add(k.KeyID, Quarantined, "%s", strings.Join(why, "; "))
 	return true
+}
+
+// room reports whether rem can store another key, and makes room for it if
+// needed: nearly every stored key is pinged, so without a limit one reply of
+// 1 MiB could use up mail.max_per_hour for all remailers.  With MaxKeys
+// held, the new key takes the place of an expired one, else of the unproven
+// one last seen longest ago, in a reply to an older request.  So one stolen
+// token, used again and again, can't keep out the remailer's next key for
+// longer than until the reply to a newer request.  The key that was current before this
+// reply stays, and the old keys of pending key changes: resolve looks at
+// when they were last seen.
+func (r *reply) room() bool {
+	n := 0
+	var out *store.Key // the one to go
+	outExpired := false
+	for _, k := range r.rem.Keys {
+		if k.State == store.KeyStateRejected {
+			continue
+		}
+		n++
+		expired := !Valid(k, r.now)
+		if k == r.base || !expired && (Proven(k) || !k.LastSeen.Before(r.tok)) || r.replacing(k) {
+			continue
+		}
+		if out == nil || expired && !outExpired || expired == outExpired && keyBefore(out, k) < 0 {
+			out, outExpired = k, expired
+		}
+	}
+	if n < MaxKeys {
+		return true
+	}
+	if out == nil {
+		return false
+	}
+	delete(r.rem.Keys, out.KeyID)
+	r.st.Pending = slices.DeleteFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == r.rem.Address && pc.Kind == store.PendingKeyChange && pc.New == out.KeyID
+	})
+	r.add(out.KeyID, Dropped, "makes room for a new key: %d keys held", n)
+	return true
+}
+
+// replacing reports whether a pending key change waits to replace k.
+func (r *reply) replacing(k *store.Key) bool {
+	return slices.ContainsFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == r.rem.Address && pc.Kind == store.PendingKeyChange && pc.Old == k.KeyID
+	})
 }
 
 // knownKey applies a line for a keyid rem already has.
@@ -258,11 +320,24 @@ func rotationProblem(cur *store.Key, pk replies.ParsedKey, now time.Time, window
 }
 
 // pend finds or adds the pending change kind old -> new for rem and counts
-// a sighting of it.  Key changes count sightings on the key instead.
+// a sighting of it.  Key changes count sightings on the key instead.  With
+// MaxChanges open nick or address changes, a new one takes the place of the
+// one last seen longest ago, in a reply to an older request; if there is
+// none, it isn't stored.
 func (r *reply) pend(kind, old, new string) *store.PendingChange {
+	n, out := 0, -1
 	for i := range r.st.Pending {
 		pc := &r.st.Pending[i]
-		if pc.Address != r.rem.Address || pc.Kind != kind || pc.New != new {
+		if pc.Address != r.rem.Address || pc.Kind != kind {
+			continue
+		}
+		if pc.New != new {
+			if !pc.Rejected {
+				n++
+				if pc.LastSeen.Before(r.tok) && (out < 0 || pc.LastSeen.Before(r.st.Pending[out].LastSeen)) {
+					out = i
+				}
+			}
 			continue
 		}
 		if kind != store.PendingKeyChange && r.tok.After(pc.LastSeen) {
@@ -280,6 +355,12 @@ func (r *reply) pend(kind, old, new string) *store.PendingChange {
 	pc := store.PendingChange{Address: r.rem.Address, Kind: kind, Old: old, New: new, Since: r.now}
 	if kind != store.PendingKeyChange {
 		pc.Sightings, pc.LastSeen, pc.SightedAt = 1, r.tok, r.tok
+		if n >= MaxChanges {
+			if out < 0 {
+				return &pc
+			}
+			r.st.Pending = slices.Delete(r.st.Pending, out, out+1)
+		}
 	}
 	r.st.Pending = append(r.st.Pending, pc)
 	return &r.st.Pending[len(r.st.Pending)-1]
