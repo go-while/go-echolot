@@ -50,8 +50,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	fs := flag.NewFlagSet("mlistdiff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	relMax := fs.Float64("rel", 2, "uptime: mark a difference of more than this many points")
-	latPct := fs.Float64("lat", 10, "latency: mark a difference of more than this many percent ...")
-	latMin := fs.Duration("latmin", 2*time.Minute, "... that is also more than this")
+	latPct := fs.Float64("lat", 30, "latency: mark a difference of more than this many percent ...")
+	latMin := fs.Duration("latmin", 10*time.Minute, "... that is also more than this")
 	statePath := fs.String("state", "", "JSON file that records when each pinger first listed each key (run hourly)")
 	days := fs.Int("summary", 0, "sum up the last `days` days of the hourly log on stdin")
 	fs.Usage = func() {
