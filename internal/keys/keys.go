@@ -225,8 +225,7 @@ func NotARemailer(rem *store.Remailer, tok, now time.Time) string {
 	}
 	for _, k := range rem.Keys {
 		switch {
-		case k.State == store.KeyStateRejected:
-		case Proven(k) && Valid(k, now):
+		case k.State != store.KeyStateRejected && Proven(k) && Valid(k, now):
 			return "key " + k.KeyID + " is proven"
 		case !tok.After(k.LastSeen):
 			return "older than its last key reply"

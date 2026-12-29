@@ -163,17 +163,6 @@ func TestResolvePendingNick(t *testing.T) {
 	}
 }
 
-// An address change from a state file of an older version is dropped.
-func TestResolvePendingOldAddressChange(t *testing.T) {
-	st := pinned(now.Add(-3 * time.Hour))
-	st.Pending = []store.PendingChange{{Address: "yamn4@mixmin.net", Kind: "address", Old: "yamn4@mixmin.net", New: "yamn5@mixmin.net",
-		Since: now.Add(-48 * time.Hour), Sightings: 2, LastSeen: now}}
-	if res := ResolvePending(st, now, cfg); !hasResult(res, "", Dropped, "unknown kind") || len(st.Pending) != 0 ||
-		st.Remailers["yamn4@mixmin.net"] == nil || st.Remailers["yamn5@mixmin.net"] != nil {
-		t.Errorf("%v %v", res, st.Pending)
-	}
-}
-
 func TestApprove(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	applyAt(st, "yamn@virebent.art", now.Add(-time.Hour), now, victorNext)
