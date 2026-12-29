@@ -501,16 +501,19 @@ func (d *Daemon) Handle(ctx context.Context, tok token.Token, m *mailin.Message)
 	return nil
 }
 
-// logResults logs key policy decisions, and rebuilds the keyrings after
-// one that can change them.
+// logResults logs key policy decisions, at most maxLoggedErrors of the bad
+// ones, and rebuilds the keyrings after one that can change them.
 func (d *Daemon) logResults(results []keys.Result) {
-	rebuild := false
+	rebuild, bad := false, 0
 	for _, r := range results {
 		lvl := slog.LevelInfo
 		switch r.Decision {
 		case keys.Seen, keys.Ignored:
 			lvl = slog.LevelDebug
 		case keys.Quarantined, keys.Rejected:
+			if bad++; bad > maxLoggedErrors {
+				continue
+			}
 			lvl = slog.LevelWarn
 		}
 		d.log.Log(context.Background(), lvl, "key policy", "remailer", r.Address, "keyid", r.KeyID, "decision", r.Decision, "reason", r.Reason)
@@ -518,6 +521,9 @@ func (d *Daemon) logResults(results []keys.Result) {
 		case keys.Accepted, keys.Rotation, keys.Applied, keys.Expired, keys.Seen:
 			rebuild = true
 		}
+	}
+	if bad > maxLoggedErrors {
+		d.log.Warn("key policy: more keys rejected or quarantined", "more", bad-maxLoggedErrors)
 	}
 	if rebuild {
 		d.loop.Trigger(jobPubring)

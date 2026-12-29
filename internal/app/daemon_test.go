@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-while/go-echolot/internal/config"
+	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/mailout"
 	"github.com/go-while/go-echolot/internal/replies"
 	"github.com/go-while/go-echolot/internal/sched"
@@ -557,5 +558,21 @@ func TestChainSectionsClockStepBack(t *testing.T) {
 	h.d.BuildStats(t2)
 	if !h.d.chainAt.Equal(t2) {
 		t.Errorf("chainAt after backward clock step = %v, want %v", h.d.chainAt, t2)
+	}
+}
+
+// TestLogResultsBounded: a reply of thousands of bad keys logs a few lines.
+func TestLogResultsBounded(t *testing.T) {
+	h := newHarness(t, true)
+	h.log.Reset()
+	var res []keys.Result
+	for range 3000 {
+		res = append(res, keys.Result{Address: "yamn@mixmin.net", KeyID: "00", Decision: keys.Rejected, Reason: "expired"})
+	}
+	res = append(res, keys.Result{Address: "yamn@mixmin.net", KeyID: "01", Decision: keys.Rotation, Reason: "the good one"})
+	h.d.logResults(res)
+	log := h.log.String()
+	if n := strings.Count(log, "key policy"); n != maxLoggedErrors+2 || !strings.Contains(log, "more=2995") || !strings.Contains(log, "the good one") {
+		t.Errorf("%d lines:\n%.2000s", n, log)
 	}
 }
