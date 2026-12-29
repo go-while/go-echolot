@@ -8,6 +8,7 @@
 #   mkdir -p /var/lib/go-echolot/Maildir/new /var/lib/go-echolot/Maildir/cur \
 #            /var/lib/go-echolot/Maildir/tmp /var/www/pinger/yamn
 #   chown -R pinger: /var/lib/go-echolot /var/www/pinger/yamn
+#   chmod 700 /var/lib/go-echolot   # state, keys, remailers that aren't listed
 #   export PINGER_UID=$(id -u pinger) PINGER_GID=$(id -g pinger)
 #   VERSION=$(git describe --always --dirty) docker compose build
 #   docker compose up -d

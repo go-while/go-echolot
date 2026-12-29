@@ -261,11 +261,12 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 	pubSec, privSec := d.chainSections(rows, at)
 	for _, w := range []struct {
 		dir  string
+		perm os.FileMode // if it doesn't exist yet
 		rows []output.Row
 		sec  output.Sections
 		sign output.SignFunc
-	}{{d.cfg.Paths.PrivateResultsDir, rows, privSec, nil}, {d.cfg.Paths.ResultsDir, output.Public(rows), pubSec, d.signer.sign(at)}} {
-		if err := os.MkdirAll(w.dir, 0o755); err != nil {
+	}{{d.cfg.Paths.PrivateResultsDir, 0o700, rows, privSec, nil}, {d.cfg.Paths.ResultsDir, 0o755, output.Public(rows), pubSec, d.signer.sign(at)}} {
+		if err := os.MkdirAll(w.dir, w.perm); err != nil {
 			d.log.Error("stats", "dir", w.dir, "err", err)
 			failed++
 			continue

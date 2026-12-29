@@ -72,6 +72,12 @@ func TestSignedOutputs(t *testing.T) {
 			t.Errorf("%s: %+v", name, tr)
 		}
 	}
+	// The private results name remailers that aren't listed.
+	for dir, want := range map[string]os.FileMode{h.cfg.Paths.ResultsDir: 0o755, h.cfg.Paths.PrivateResultsDir: 0o700} {
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm()&^want != 0 {
+			t.Errorf("%s: %v %v, want at most %o", dir, fi.Mode().Perm(), err, want)
+		}
+	}
 	// mlist.txt isn't in the default signing.files; the private files
 	// aren't signed.
 	for _, p := range []string{

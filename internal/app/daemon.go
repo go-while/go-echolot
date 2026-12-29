@@ -534,10 +534,11 @@ func (d *Daemon) BuildKeys(at time.Time) (failed int) {
 	// Only the public files are signed: clients fetch those.
 	for _, w := range []struct {
 		dir  string
+		perm os.FileMode // if it doesn't exist yet
 		ks   []replies.ParsedKey
 		sign output.SignFunc
-	}{{d.cfg.Paths.ResultsDir, public, d.signer.sign(at)}, {d.cfg.Paths.PrivateResultsDir, private, nil}} {
-		if err := os.MkdirAll(w.dir, 0o755); err != nil {
+	}{{d.cfg.Paths.ResultsDir, 0o755, public, d.signer.sign(at)}, {d.cfg.Paths.PrivateResultsDir, 0o700, private, nil}} {
+		if err := os.MkdirAll(w.dir, w.perm); err != nil {
 			d.log.Error("keyring", "dir", w.dir, "err", err)
 			failed++
 			continue

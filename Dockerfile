@@ -41,7 +41,8 @@ RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
 # The rest of the image: CA certificates (peer checks, SMTP TLS), /tmp for
 # yamn's work dirs, a user "nonroot" (65532), and the state dir owned by
 # it, so a new named volume is writable.
-RUN mkdir -p /rootfs/etc/ssl/certs /rootfs/etc/go-echolot /rootfs/var/lib/go-echolot \
+RUN mkdir -p /rootfs/etc/ssl/certs /rootfs/etc/go-echolot /rootfs/var/lib \
+ && mkdir -m 700 /rootfs/var/lib/go-echolot \
  && mkdir -m 1777 /rootfs/tmp \
  && cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ \
  && echo 'nonroot:x:65532:65532:nonroot:/var/lib/go-echolot:/sbin/nologin' > /rootfs/etc/passwd \
