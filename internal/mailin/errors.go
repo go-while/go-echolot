@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -62,6 +63,50 @@ func (s *Scanner) moveToErrors(src string, delivered, now time.Time, reason Reas
 		s.Log.Error("mailin: fsync", "dir", filepath.Dir(src), "err", err)
 	}
 	return nil
+}
+
+// usage is what the errors directory holds.
+type usage struct {
+	mails int
+	bytes int64
+}
+
+// reasonSize is more than a reason file ever has.
+const reasonSize = 1024
+
+// room reports whether the errors directory has room for the mail src (see
+// DefaultMaxErrorMails), and how many bytes it will take there.
+func (s *Scanner) room(src string, reason Reason) (size int64, ok bool) {
+	if s.errs == nil {
+		s.errs = &usage{}
+		entries, err := os.ReadDir(s.ErrorsDir)
+		if err != nil {
+			s.Log.Error("mailin: reading the errors directory", "err", err)
+		}
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), ".reason") {
+				s.errs.mails++
+			}
+			if fi, err := e.Info(); err == nil {
+				s.errs.bytes += fi.Size()
+			}
+		}
+	}
+	mails, bytes := s.MaxErrorMails, s.MaxErrorBytes
+	if mails <= 0 {
+		mails = DefaultMaxErrorMails
+	}
+	if bytes <= 0 {
+		bytes = DefaultMaxErrorBytes
+	}
+	if reason != ReasonHandler && reason != ReasonRetries {
+		mails, bytes = mails/2, bytes/2
+	}
+	size = reasonSize
+	if fi, err := os.Lstat(src); err == nil {
+		size += min(fi.Size(), MaxSize)
+	}
+	return size, s.errs.mails < mails && s.errs.bytes+size <= bytes
 }
 
 // taken reports whether path exists (as anything, symlinks included).

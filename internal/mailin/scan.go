@@ -45,8 +45,12 @@ type Scanner struct {
 	RetryFor  time.Duration    // 0: DefaultRetryFor
 	MaxFiles  int              // files per Scan; 0: DefaultMaxFiles
 
+	MaxErrorMails int   // kept in ErrorsDir; 0: DefaultMaxErrorMails
+	MaxErrorBytes int64 // 0: DefaultMaxErrorBytes
+
 	mu       sync.Mutex
 	failures map[string]*failure // by file name
+	errs     *usage              // of ErrorsDir, read at the first rejection of a Scan
 
 	// beforeUnlink is a test hook: returning false simulates a crash
 	// after the handler and before the unlink.
@@ -93,6 +97,7 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 	if s.Log == nil {
 		s.Log = slog.New(slog.DiscardHandler)
 	}
+	s.errs = nil
 	now := time.Now()
 	if s.Now != nil {
 		now = s.Now()
@@ -265,10 +270,20 @@ func (s *Scanner) retry(path string, delivered, now time.Time, err error) outcom
 	return pending
 }
 
-// reject moves path to the errors directory.
+// reject moves path to the errors directory, or deletes it if that is full.
 func (s *Scanner) reject(path string, delivered, now time.Time, reason Reason, detail error) outcome {
 	name := filepath.Base(path)
 	d := sanitize(detail.Error(), 200)
+	size, ok := s.room(path, reason)
+	if !ok {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.Log.Error("mailin: removing rejected mail", "file", sanitize(name, 80), "err", err)
+			return pending
+		}
+		delete(s.failures, name)
+		s.Log.Info("mailin: rejected and deleted: the errors directory is full", "file", sanitize(name, 80), "reason", string(reason), "detail", d)
+		return rejected
+	}
 	if err := s.moveToErrors(path, delivered, now, reason, d); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return skipped
@@ -276,6 +291,8 @@ func (s *Scanner) reject(path string, delivered, now time.Time, reason Reason, d
 		s.Log.Error("mailin: moving to errors", "file", sanitize(name, 80), "err", err)
 		return pending
 	}
+	s.errs.mails++
+	s.errs.bytes += size
 	delete(s.failures, name)
 	s.Log.Info("mailin: rejected", "file", sanitize(name, 80), "reason", string(reason), "detail", d)
 	return rejected
