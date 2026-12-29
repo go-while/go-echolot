@@ -38,9 +38,8 @@ const (
 
 // Kinds of quarantined change (PendingChange.Kind).
 const (
-	PendingKeyChange     = "key"
-	PendingNickChange    = "nick"
-	PendingAddressChange = "address"
+	PendingKeyChange  = "key"
+	PendingNickChange = "nick"
 )
 
 // State is everything in state.json (design §5.1).  Pings are in the
@@ -176,17 +175,17 @@ func (k *PublicKey) UnmarshalText(b []byte) error {
 // PendingChange is a quarantined change waiting for its time or for the
 // operator (design §9.2).
 //
-// A key change counts sightings on the new key; a nick or address change
-// counts them here.  OldSeen is the last token time a reply showed the old
-// nick or address again.  A rejected nick or address change is kept, with
-// Rejected set, so the same change isn't quarantined again.
+// A key change counts sightings on the new key; a nick change counts them
+// here.  OldSeen is the last token time a reply showed the old nick again.
+// A rejected nick change is kept, with Rejected set, so the same change
+// isn't quarantined again.
 type PendingChange struct {
 	Address   string    `json:"address"`
-	Kind      string    `json:"kind"` // PendingKeyChange, PendingNickChange, PendingAddressChange
+	Kind      string    `json:"kind"` // PendingKeyChange, PendingNickChange
 	Old       string    `json:"old"`
-	New       string    `json:"new"` // keyid, nick or address
+	New       string    `json:"new"` // keyid or nick
 	Since     time.Time `json:"since"`
-	Sightings int       `json:"sightings,omitempty"`  // nick and address changes
+	Sightings int       `json:"sightings,omitempty"`  // nick changes
 	SightedAt time.Time `json:"sighted_at,omitempty"` // token time of the last counted sighting; zero in old state
 	LastSeen  time.Time `json:"last_seen"`            // token time of the last reply showing New
 	OldSeen   time.Time `json:"old_seen"`             // token time of the last reply showing Old

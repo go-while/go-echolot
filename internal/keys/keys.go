@@ -36,8 +36,8 @@ const (
 	SuggestionMaxAge = 5 * 24 * time.Hour  // E:Storage/File.pm:915-928
 	MaxSuggestions   = 256                 // addresses in State.Prospective
 	MaxKeys          = 8                   // keys stored per remailer, without those the operator rejected; yamn has 2 or 3
-	MaxChanges       = 8                   // open nick changes per remailer, and as many address changes
-	RejectedMaxAge   = 30 * 24 * time.Hour // a rejected nick or address change is remembered this long after LastSeen
+	MaxChanges       = 8                   // open nick changes per remailer
+	RejectedMaxAge   = 30 * 24 * time.Hour // a rejected nick change is remembered this long after LastSeen
 )
 
 // Decision is what happened to a key, conf or change.
@@ -64,7 +64,7 @@ const (
 // key material.
 type Result struct {
 	Address  string
-	KeyID    string // "" for confs, nick and address changes
+	KeyID    string // "" for confs and nick changes
 	Decision Decision
 	Reason   string
 }
@@ -214,12 +214,28 @@ func CheckKey(pk replies.ParsedKey, rem *store.Remailer, today civil.Date) error
 	return nil
 }
 
-// MarkNotARemailer handles a "not a remailer" reply (§6.4): no more
-// requests or pings.  Only the operator turns it back on.
-func MarkNotARemailer(rem *store.Remailer) {
+// NotARemailer handles a "not a remailer" reply that came back on a token
+// for rem (§6.4): no more requests or pings, until the operator turns it
+// back on.  It returns why the reply doesn't count, or "": anyone who saw a
+// request can send one for 7 days, so not for a remailer whose pings come
+// back, nor with a token no newer than its last reply.
+func NotARemailer(rem *store.Remailer, tok, now time.Time) string {
+	if rem.Conf != nil && !tok.After(rem.Conf.LastUpdate) {
+		return "older than its last conf"
+	}
+	for _, k := range rem.Keys {
+		switch {
+		case k.State == store.KeyStateRejected:
+		case Proven(k) && Valid(k, now):
+			return "key " + k.KeyID + " is proven"
+		case !tok.After(k.LastSeen):
+			return "older than its last key reply"
+		}
+	}
 	rem.PingIt = false
 	rem.Fetch = false
 	rem.Status = store.StatusNotARemailer
+	return ""
 }
 
 // RestoreTTL is what a live reply does (E:Storage/File.pm restore_ttl):

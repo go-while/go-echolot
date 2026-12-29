@@ -48,10 +48,9 @@ func removePending(st *store.State, i int) store.PendingChange {
 
 // ResolvePending applies the pending changes whose quarantine is over
 // (§9.2): cfg.Quarantine has passed since Since, the change was seen in at
-// least cfg.MinSightings replies, and the old key, nick or address wasn't
-// seen again since.  A nick longer than 12 characters, or one pinned to
-// another remailer, and an address that is already known, wait for the
-// operator.  Changes made stale by another change are dropped.  Then the
+// least cfg.MinSightings replies, and the old key or nick wasn't seen again
+// since.  A nick longer than 12 characters, or one pinned to another
+// remailer, waits for the operator.  Changes made stale by another change are dropped.  Then the
 // old keys of applied key changes are retired (replaceOld).
 func ResolvePending(st *store.State, now time.Time, cfg config.Keys) []Result {
 	var res []Result
@@ -134,13 +133,6 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 		if o := nickOwner(st, pc.New, rem); o != nil {
 			return Waiting, "nick is pinned to " + o.Address + ": operator only"
 		}
-	case store.PendingAddressChange:
-		if pc.Old != rem.Address {
-			return Dropped, "address changed meanwhile"
-		}
-		if findRemailer(st, pc.New) != nil {
-			return Waiting, "new address is already known: operator only"
-		}
 	default:
 		return Dropped, "unknown kind " + pc.Kind
 	}
@@ -178,9 +170,6 @@ func applyChange(st *store.State, pc store.PendingChange) string {
 	case store.PendingNickChange:
 		applyNick(st, rem, pc.New)
 		return fmt.Sprintf("nick %q -> %s", pc.Old, pc.New)
-	case store.PendingAddressChange:
-		applyAddress(st, rem, pc.New)
-		return fmt.Sprintf("address %s -> %s", pc.Old, pc.New)
 	}
 	return ""
 }
@@ -204,29 +193,6 @@ func applyNick(st *store.State, rem *store.Remailer, nick string) {
 	rem.Conf = nil
 }
 
-// applyAddress moves rem to address, keeping its ID.  Pending changes and
-// suggestions follow; the stored conf names the old address, so it is
-// dropped until the next conf reply.  Keys keep the address they were
-// advertised with and aren't published or pinged until a key reply from
-// the new address lists them again.
-func applyAddress(st *store.State, rem *store.Remailer, address string) {
-	old := rem.Address
-	delete(st.Remailers, old)
-	rem.Address = address
-	st.Remailers[address] = rem
-	for i := range st.Pending {
-		if st.Pending[i].Address == old {
-			st.Pending[i].Address = address
-		}
-	}
-	for a := range st.Prospective {
-		if SameAddress(a, address) {
-			delete(st.Prospective, a)
-		}
-	}
-	rem.Conf = nil
-}
-
 func sortedKeys(rem *store.Remailer) []*store.Key {
 	ks := make([]*store.Key, 0, len(rem.Keys))
 	for _, k := range rem.Keys {
@@ -236,13 +202,12 @@ func sortedKeys(rem *store.Remailer) []*store.Key {
 	return ks
 }
 
-// kindOrder is the order approvals are applied in: an address first, then
-// a nick, so a key approved with them can become active.
-var kindOrder = map[string]int{store.PendingAddressChange: 0, store.PendingNickChange: 1, store.PendingKeyChange: 2}
+// kindOrder is the order approvals are applied in: a nick first, so a key
+// approved with it can become active.
+var kindOrder = map[string]int{store.PendingNickChange: 0, store.PendingKeyChange: 1}
 
 // matching returns the indexes of rem's pending changes that what names:
-// "" for all, a kind ("key", "nick", "address"), or the new keyid, nick
-// or address.
+// "" for all, a kind ("key", "nick"), or the new keyid or nick.
 func matching(st *store.State, rem *store.Remailer, what string) []int {
 	var idx []int
 	for i, pc := range st.Pending {
@@ -254,11 +219,10 @@ func matching(st *store.State, rem *store.Remailer, what string) []int {
 }
 
 // Approve applies the pending changes of address that what names ("" for
-// all, a kind, or the new keyid, nick or address) at once, also rejected
+// all, a kind, or the new keyid or nick) at once, also rejected
 // ones (the CLI's approve).  With no pending change, a keyid of a
 // quarantined or rejected key makes that key active.  A nick pinned to
-// another remailer, or an address that is already known, can't be
-// approved; nothing is changed then.
+// another remailer can't be approved; nothing is changed then.
 func Approve(st *store.State, address, what string, now time.Time) ([]Result, error) {
 	rem := findRemailer(st, address)
 	if rem == nil {
@@ -283,15 +247,11 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 	}
 	slices.SortStableFunc(changes, func(a, b store.PendingChange) int { return cmp.Compare(kindOrder[a.Kind], kindOrder[b.Kind]) })
 	for _, pc := range changes {
-		switch pc.Kind {
-		case store.PendingNickChange:
-			if o := nickOwner(st, pc.New, rem); o != nil {
-				return nil, fmt.Errorf("nick %s is pinned to %s: change that first", pc.New, o.Address)
-			}
-		case store.PendingAddressChange:
-			if o := findRemailer(st, pc.New); o != nil {
-				return nil, fmt.Errorf("address %s is already known (id %d)", pc.New, o.ID)
-			}
+		if pc.Kind != store.PendingNickChange {
+			continue
+		}
+		if o := nickOwner(st, pc.New, rem); o != nil {
+			return nil, fmt.Errorf("nick %s is pinned to %s: change that first", pc.New, o.Address)
 		}
 	}
 	// remove them all, then apply in kindOrder
@@ -300,7 +260,6 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 	}
 	var res []Result
 	for _, pc := range changes {
-		pc.Address = rem.Address // an address change applied first moved rem
 		r := Result{Address: rem.Address, Decision: Accepted}
 		if pc.Kind == store.PendingKeyChange {
 			r.KeyID = pc.New
@@ -313,7 +272,7 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 
 // Reject rejects the pending changes of address that what names, as
 // Approve (the CLI's reject).  A rejected key change marks the key
-// rejected and drops the change.  A rejected nick or address change is
+// rejected and drops the change.  A rejected nick change is
 // kept with Rejected set, so the same change isn't quarantined again, and
 // quarantined keys with that nick are rejected.  With no pending change, a
 // keyid rejects that key, also an active one.

@@ -23,7 +23,7 @@ A pinger:
 - **Keys reach clients faster:** keys are requested every 2 h, and the keyring is rebuilt within minutes of a key change instead of up to ~32 h later.
 - **Trust (yamn issue Y-03):**
   - **Proof of possession:** a key is published only after a ping encrypted to it has come back.
-  - **Quarantine:** an unexpected key, name or address change waits 24 h or for operator approval.
+  - **Quarantine:** an unexpected key or name change waits 24 h or for operator approval. A reply that names another address changes nothing.
   - **Signatures:** `pubring.mix`, `type2.list` and `mlist2.txt` carry minisign signatures (`<file>.minisig`, Ed25519) whose trusted comment names the file, the time and an expiry; timestamps never go backwards, so clients can refuse a rollback. `minisign -Vm pubring.mix -P <key>` checks them. yamn (PR #72) checks them too; it fetches `<url>.minisig` and compares the file name in the signature with the URL's, so serve the files under their real names (no rewriting `/pubring` to `pubring.mix`).
   - **yamn's own checks:** yamn clients already cross-check several pingers (`urls.pingers`, `key_quorum`), and yamn remailers warn when a pinger publishes a key that isn't theirs.
 

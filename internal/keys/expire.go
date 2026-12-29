@@ -15,7 +15,7 @@ import (
 //   - a suggestion goes SuggestionMaxAge after its time, or when its
 //     address became known;
 //   - a pending change goes when its remailer or its new key is gone; an
-//     open nick or address change when it wasn't seen for cfg.Retention; a
+//     open nick change when it wasn't seen for cfg.Retention; a
 //     rejected one RejectedMaxAge after it was last seen;
 //   - an active remailer with TTL <= 0 goes to "ttl timeout", one in "ttl
 //     timeout" with ResurrectionTTL <= 0 to "dead".

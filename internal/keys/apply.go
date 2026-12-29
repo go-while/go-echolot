@@ -213,7 +213,7 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 	// version and caps come from yamn's config and may
 	if k.Created != pk.Created || k.Expires != pk.Expires {
 		r.add(k.KeyID, Rejected, "dates %s %s differ from the stored %s %s", pk.Created, pk.Expires, k.Created, k.Expires)
-		return true
+		return false
 	}
 	if k.State == store.KeyStateRejected {
 		r.seen(k)
@@ -226,7 +226,8 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		// counts a sighting and stays seen, or a key change that comes
 		// with a nick change waiting for the operator would never get its
 		// second sighting, and the key would stop being pinged.
-		if k.State == store.KeyStateQuarantined && k.Nick == pk.Nick {
+		seen := k.State == store.KeyStateQuarantined && k.Nick == pk.Nick
+		if seen {
 			r.seen(k)
 		}
 		pc := r.pend(store.PendingNickChange, rem.Nick, pk.Nick)
@@ -235,7 +236,7 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		} else {
 			r.add(k.KeyID, Quarantined, "%s", why)
 		}
-		return true
+		return seen // else LastSeen stays, and a replay would look alive too
 	}
 	r.pin(pk.Nick)
 	r.seen(k)
@@ -284,7 +285,7 @@ func (r *reply) pin(nick string) {
 		r.add("", Accepted, "nick %s pinned", nick)
 		return
 	}
-	r.seeOld(store.PendingNickChange, nick)
+	r.seeOld(nick)
 }
 
 // rotationBase returns the key a new key of rem is judged against (§9.2):
@@ -321,7 +322,7 @@ func rotationProblem(cur *store.Key, pk replies.ParsedKey, now time.Time, window
 
 // pend finds or adds the pending change kind old -> new for rem and counts
 // a sighting of it.  Key changes count sightings on the key instead.  With
-// MaxChanges open nick or address changes, a new one takes the place of the
+// MaxChanges open nick changes, a new one takes the place of the
 // one last seen longest ago, in a reply to an older request; if there is
 // none, it isn't stored.
 func (r *reply) pend(kind, old, new string) *store.PendingChange {
@@ -366,12 +367,12 @@ func (r *reply) pend(kind, old, new string) *store.PendingChange {
 	return &r.st.Pending[len(r.st.Pending)-1]
 }
 
-// seeOld records that a reply showed old, the pinned nick or address, for
-// the pending changes away from it.
-func (r *reply) seeOld(kind, old string) {
+// seeOld records that a reply showed old, the pinned nick, for the pending
+// changes away from it.
+func (r *reply) seeOld(old string) {
 	for i := range r.st.Pending {
 		pc := &r.st.Pending[i]
-		if pc.Address == r.rem.Address && pc.Kind == kind && pc.Old == old && r.tok.After(pc.OldSeen) {
+		if pc.Address == r.rem.Address && pc.Kind == store.PendingNickChange && pc.Old == old && r.tok.After(pc.OldSeen) {
 			pc.OldSeen = r.tok
 		}
 	}
@@ -412,10 +413,9 @@ func (r *reply) suggest(addr, reason string) {
 }
 
 // ApplyConfReply applies a remailer-conf reply that came back on a token
-// for rem.  A conf for another address, or with a nick that isn't
-// acceptable, is not stored but quarantined as a PendingChange; nothing is
-// mailed to a new address until the change is applied (§9.2).  Supported
-// lines for unknown addresses become Suggestions (§9.3).
+// for rem.  A conf for another address changes nothing; for one with a nick
+// that isn't acceptable, only the nick is kept, as a PendingChange (§9.2).
+// Supported lines for unknown addresses become Suggestions (§9.3).
 func ApplyConfReply(st *store.State, rem *store.Remailer, conf *replies.ConfReply, tok, received, now time.Time, cfg config.Keys) []Result {
 	r := &reply{st: st, rem: rem, tok: tok.UTC(), received: received.UTC(), now: now.UTC(), cfg: cfg}
 	if conf == nil {
@@ -429,10 +429,12 @@ func ApplyConfReply(st *store.State, rem *store.Remailer, conf *replies.ConfRepl
 		r.add("", Rejected, "bad nick or address in conf")
 		return r.res
 	}
+	if !r.conf(conf) {
+		return r.res
+	}
 	if RestoreTTL(rem) {
 		r.add("", Accepted, "remailer is alive again")
 	}
-	r.conf(conf)
 	// after r.conf, so a nick pinned by this conf names the source
 	for _, s := range conf.Supported {
 		if !SameAddress(s.Address, rem.Address) {
@@ -450,19 +452,15 @@ func (r *reply) addDropped() {
 	}
 }
 
-// conf stores conf, or quarantines its address or nick.
-func (r *reply) conf(conf *replies.ConfReply) {
+// conf stores conf and reports whether it did.  One for another address
+// changes nothing: the remailer is its address, and a new one is a new
+// remailer, for the operator to add.  Another nick is quarantined.
+func (r *reply) conf(conf *replies.ConfReply) bool {
 	rem := r.rem
 	if !SameAddress(conf.Address, rem.Address) {
-		pc := r.pend(store.PendingAddressChange, rem.Address, conf.Address)
-		if pc.Rejected {
-			r.add("", Rejected, "address change to %s was rejected by the operator", conf.Address)
-		} else {
-			r.add("", Quarantined, "conf names the address %s", conf.Address)
-		}
-		return
+		r.add("", Rejected, "conf names another address: %s", conf.Address)
+		return false
 	}
-	r.seeOld(store.PendingAddressChange, rem.Address)
 	if why := nickProblem(r.st, rem, conf.Nick); why != "" {
 		pc := r.pend(store.PendingNickChange, rem.Nick, conf.Nick)
 		if pc.Rejected {
@@ -470,7 +468,7 @@ func (r *reply) conf(conf *replies.ConfReply) {
 		} else {
 			r.add("", Quarantined, "conf: %s", why)
 		}
-		return
+		return false
 	}
 	r.pin(conf.Nick)
 	c := &store.Conf{Nick: conf.Nick, Type: conf.Type, Caps: conf.Caps, LastUpdate: r.tok, Received: r.received}
@@ -479,6 +477,7 @@ func (r *reply) conf(conf *replies.ConfReply) {
 	}
 	rem.Conf = c
 	r.add("", Accepted, "conf")
+	return true
 }
 
 // sighting counts tok as a new sighting if it is at least SightingGap after
