@@ -163,44 +163,6 @@ func TestResolvePendingNick(t *testing.T) {
 	}
 }
 
-func TestResolvePendingAddress(t *testing.T) {
-	st := pinned(now.Add(-3 * time.Hour))
-	rem := st.Remailers["yamn4@mixmin.net"]
-	id := rem.ID
-	ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
-	ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net"), now.Add(time.Hour), now, now.Add(time.Hour), cfg)
-	st.Prospective = map[string][]store.Suggestion{"yamn5@mixmin.net": {{Time: now, Reason: "x", Source: "victor"}}}
-	if res := ResolvePending(st, now.Add(23*time.Hour), cfg); !hasResult(res, "", Waiting, "quarantine") {
-		t.Errorf("early: %v", res)
-	}
-	res := ResolvePending(st, now.Add(25*time.Hour), cfg)
-	if !hasResult(res, "", Applied, "address yamn4@mixmin.net -> yamn5@mixmin.net") {
-		t.Fatalf("%v", res)
-	}
-	if st.Remailers["yamn4@mixmin.net"] != nil || st.Remailers["yamn5@mixmin.net"] != rem || rem.ID != id ||
-		rem.Address != "yamn5@mixmin.net" || rem.Conf != nil || st.Prospective["yamn5@mixmin.net"] != nil {
-		t.Errorf("not moved: %+v", rem)
-	}
-	// keys keep the old address: not pinged or published until refreshed
-	if len(Pingable(rem, now, cfg.Retention)) != 0 || Publishable(rem, now, false) != nil {
-		t.Error("old-address key used")
-	}
-	applyAt(st, "yamn5@mixmin.net", now.Add(26*time.Hour), now.Add(26*time.Hour),
-		"yamn4 yamn5@mixmin.net 97e043d6925403e32ed7bfe9a23e270e 4:0.2.7 M 2026-10-19 2026-11-02")
-	if k := Publishable(rem, now.Add(26*time.Hour), false); k == nil || k.Address != "yamn5@mixmin.net" {
-		t.Errorf("refreshed key %+v", k)
-	}
-
-	// an address that is known waits for the operator
-	st = pinned(now.Add(-3 * time.Hour))
-	rem = st.Remailers["yamn4@mixmin.net"]
-	ApplyConfReply(st, rem, conf("yamn4", "yamn@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
-	ApplyConfReply(st, rem, conf("yamn4", "yamn@mixmin.net"), now.Add(time.Hour), now, now, cfg)
-	if res := ResolvePending(st, now.Add(48*time.Hour), cfg); !hasResult(res, "", Waiting, "already known") {
-		t.Errorf("known: %v", res)
-	}
-}
-
 func TestApprove(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	applyAt(st, "yamn@virebent.art", now.Add(-time.Hour), now, victorNext)
@@ -240,18 +202,14 @@ func TestApprove(t *testing.T) {
 		t.Errorf("all: %v %v", res, err)
 	}
 
-	// a taken nick and a known address can't be approved
+	// a taken nick can't be approved
 	st = pinned(now.Add(-3 * time.Hour))
 	rem = st.Remailers["yamn4@mixmin.net"]
 	ApplyConfReply(st, rem, conf("yamn", "yamn4@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
 	if _, err := Approve(st, rem.Address, "yamn", now); err == nil || !strings.Contains(err.Error(), "pinned to yamn@mixmin.net") || rem.Nick != "yamn4" {
 		t.Errorf("taken: %v", err)
 	}
-	ApplyConfReply(st, rem, conf("yamn4", "yamn@virebent.art"), now.Add(time.Hour), now, now, cfg)
-	if _, err := Approve(st, rem.Address, "address", now); err == nil || !strings.Contains(err.Error(), "already known") {
-		t.Errorf("known: %v", err)
-	}
-	if len(st.Pending) != 2 {
+	if len(st.Pending) != 1 {
 		t.Errorf("pending changed: %v", st.Pending)
 	}
 
@@ -311,18 +269,6 @@ func TestReject(t *testing.T) {
 		t.Errorf("approve rejected: %v %s", err, rem.Nick)
 	}
 
-	// a rejected address change
-	st = pinned(now.Add(-3 * time.Hour))
-	rem = st.Remailers["yamn4@mixmin.net"]
-	ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
-	if _, err := Reject(st, rem.Address, "yamn5@mixmin.net", now); err != nil {
-		t.Fatal(err)
-	}
-	res = ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net"), now.Add(time.Hour), now, now, cfg)
-	if !hasResult(res, "", Rejected, "address change to yamn5@mixmin.net was rejected") {
-		t.Errorf("%v", res)
-	}
-
 	// an active key without a pending change
 	k := st.Remailers["yamn@mixmin.net"].Keys["47c15db37d0d840b1f5ad4274384be22"]
 	if _, err := Reject(st, "yamn@mixmin.net", k.KeyID, now); err != nil || k.State != store.KeyStateRejected {
@@ -368,7 +314,7 @@ func TestExpire(t *testing.T) {
 		{Address: "yamn@mixmin.net", Kind: store.PendingNickChange, New: "old", LastSeen: now.Add(-6 * day)},
 		{Address: "yamn@mixmin.net", Kind: store.PendingNickChange, New: "recent", LastSeen: now.Add(-4 * day)},
 		{Address: "yamn@mixmin.net", Kind: store.PendingNickChange, New: "nope", LastSeen: now.Add(-10 * day), Rejected: true},
-		{Address: "yamn@mixmin.net", Kind: store.PendingAddressChange, New: "x@y", LastSeen: now.Add(-31 * day), Rejected: true},
+		{Address: "yamn@mixmin.net", Kind: store.PendingNickChange, New: "longago", LastSeen: now.Add(-31 * day), Rejected: true},
 	}
 	victor := st.Remailers["yamn@virebent.art"]
 	victor.TTL = 0

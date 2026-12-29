@@ -267,11 +267,30 @@ func TestSetProven(t *testing.T) {
 	}
 }
 
-func TestMarkNotARemailer(t *testing.T) {
-	st := newState()
+func TestNotARemailer(t *testing.T) {
+	// not for a remailer with a proven key, nor on an old token
+	st := pinned(now.Add(-3 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
-	MarkNotARemailer(rem)
-	if rem.PingIt || rem.Fetch || !rem.ShowIt || rem.Status != store.StatusNotARemailer {
+	k := rem.Keys[pk(yamnLine).KeyID]
+	if why := NotARemailer(rem, k.LastSeen, now); !strings.Contains(why, "last key reply") || !rem.PingIt {
+		t.Errorf("replay: %q %+v", why, rem)
+	}
+	rem.Conf = &store.Conf{LastUpdate: now.Add(-2 * time.Hour)}
+	if why := NotARemailer(rem, now.Add(-2*time.Hour), now); !strings.Contains(why, "last conf") || !rem.PingIt {
+		t.Errorf("replay after a conf: %q %+v", why, rem)
+	}
+	SetProven(k, now)
+	if why := NotARemailer(rem, now, now); !strings.Contains(why, "proven") || !rem.PingIt || !rem.Fetch || rem.Status != store.StatusActive {
+		t.Errorf("proven: %q %+v", why, rem)
+	}
+	// the proven key has expired
+	if why := NotARemailer(rem, now.Add(48*time.Hour), now.Add(48*time.Hour)); why != "" || rem.PingIt {
+		t.Errorf("expired: %q %+v", why, rem)
+	}
+
+	st = newState()
+	rem = st.Remailers["yamn@mixmin.net"]
+	if why := NotARemailer(rem, now, now); why != "" || rem.PingIt || rem.Fetch || !rem.ShowIt || rem.Status != store.StatusNotARemailer {
 		t.Errorf("%+v", rem)
 	}
 	// a later valid reply doesn't turn it back on

@@ -284,6 +284,20 @@ func TestStateErrors(t *testing.T) {
 	}
 }
 
+// TestOldAddressChanges: address changes waiting in the state file of an
+// older version are dropped, rejected ones too.
+func TestOldAddressChanges(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"version":1,"remailers":{},"pending":[{"address":"a@x.org","kind":"address","new":"b@x.org"},
+		{"address":"a@x.org","kind":"address","new":"c@x.org","rejected":true},{"address":"a@x.org","kind":"nick","new":"n"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Snapshot(dir); err != nil || len(st.Pending) != 1 || st.Pending[0].Kind != PendingNickChange {
+		t.Errorf("%+v, %v", st, err)
+	}
+}
+
 // TestOpenRemovesTemps checks that Open removes the temporary file of a
 // write a crash interrupted.
 func TestOpenRemovesTemps(t *testing.T) {

@@ -231,6 +231,10 @@ func unmarshalState(data []byte) (*State, error) {
 	if st.Remailers == nil {
 		st.Remailers = map[string]*Remailer{}
 	}
+	// Older versions also had address changes; those aren't followed any more.
+	st.Pending = slices.DeleteFunc(st.Pending, func(pc PendingChange) bool {
+		return pc.Kind != PendingKeyChange && pc.Kind != PendingNickChange
+	})
 	return st, nil
 }
 

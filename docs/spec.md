@@ -257,7 +257,7 @@ The cost is one process per ping. With about 20 remailers, each pinged every
 1. **Keys:**
    - collect conf and key replies and write `pubring.mix`;
    - check keyid = blake2s(public key), the dates and the address;
-   - pin the address→nick binding: a nick or address change needs the operator;
+   - pin the address→nick binding: a new address is a new remailer, a nick change is quarantined;
    - write the thesaurus as plain files.
 2. **Pings:**
    - single-hop pings, and `mlist2.txt` using the 1.5 algorithm exactly, so

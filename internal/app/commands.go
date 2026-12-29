@@ -58,7 +58,7 @@ func Apply(st *store.State, c Command, now time.Time) ([]string, error) {
 		return set(st, c.Args)
 	case "approve", "reject":
 		if len(c.Args) < 1 || len(c.Args) > 2 {
-			return nil, fmt.Errorf("usage: %s <address> [keyid|nick|address|key]", c.Verb)
+			return nil, fmt.Errorf("usage: %s <address> [keyid|nick|key]", c.Verb)
 		}
 		r := find(st, c.Args[0])
 		if r == nil {

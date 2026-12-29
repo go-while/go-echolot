@@ -382,13 +382,23 @@ func TestStatusRestore(t *testing.T) {
 			t.Errorf("%s: %s ttl %d", tc.from, rem.Status, rem.TTL)
 		}
 	}
-	// a replay isn't a sign of life
+	// a replay isn't a sign of life, nor is a known key with other dates or
+	// another nick: those don't move LastSeen, so a replay looks the same
 	st := pinned(now.Add(-3 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
 	rem.Status, rem.TTL = store.StatusTTLTimeout, 0
-	apply(st, rem.Address, now.Add(-3*time.Hour), yamnLine)
-	if rem.Status != store.StatusTTLTimeout || rem.TTL != 0 {
-		t.Errorf("replay restored: %+v", rem)
+	for name, r := range map[string]struct {
+		tok  time.Time
+		line string
+	}{
+		"replay": {now.Add(-3 * time.Hour), yamnLine},
+		"dates":  {now, "yamn yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.7 E 2026-10-18 2026-10-24"},
+		"nick":   {now, "mixmin yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.7 E 2026-10-18 2026-10-23"},
+	} {
+		apply(st, rem.Address, r.tok, r.line)
+		if rem.Status != store.StatusTTLTimeout || rem.TTL != 0 {
+			t.Errorf("%s restored: %+v", name, rem)
+		}
 	}
 }
 
@@ -531,34 +541,23 @@ func TestKeysRejectedNick(t *testing.T) {
 	}
 }
 
-// TestChangesBounded: the same for nick and address changes.
+// TestChangesBounded: the same for nick changes.
 func TestChangesBounded(t *testing.T) {
 	st := pinned(now.Add(-6 * time.Hour))
 	rem := st.Remailers["yamn4@mixmin.net"]
-	count := func(kind string) (n int) {
-		for _, pc := range st.Pending {
-			if pc.Kind == kind {
-				n++
-			}
-		}
-		return n
-	}
 	flood := func(tok time.Time, seed int) {
 		for i := range 50 {
 			ApplyConfReply(st, rem, conf(fmt.Sprintf("n%d", seed+i), rem.Address), tok, tok, now, cfg)
-			ApplyConfReply(st, rem, conf("yamn4", fmt.Sprintf("r%d@example.org", seed+i)), tok, tok, now, cfg)
 		}
 	}
 	stolen := now.Add(-5 * time.Hour)
 	flood(stolen, 0)
-	if n, a := count(store.PendingNickChange), count(store.PendingAddressChange); n != MaxChanges || a != MaxChanges {
-		t.Fatalf("%d nick, %d address changes", n, a)
+	if len(st.Pending) != MaxChanges {
+		t.Fatalf("%d nick changes", len(st.Pending))
 	}
 	ApplyConfReply(st, rem, conf("mix4", rem.Address), now.Add(-3*time.Hour), now, now, cfg)
-	ApplyConfReply(st, rem, conf("yamn4", "new@example.org"), now.Add(-3*time.Hour), now, now, cfg)
 	flood(stolen, 100)
-	if findPending(st, rem.Address, store.PendingNickChange, "mix4") == nil || count(store.PendingNickChange) != MaxChanges ||
-		findPending(st, rem.Address, store.PendingAddressChange, "new@example.org") == nil || count(store.PendingAddressChange) != MaxChanges {
+	if findPending(st, rem.Address, store.PendingNickChange, "mix4") == nil || len(st.Pending) != MaxChanges {
 		t.Errorf("the later change is gone: %v", st.Pending)
 	}
 }
@@ -627,21 +626,24 @@ func TestApplyConfReply(t *testing.T) {
 		t.Errorf("nick: %v %+v", res, rem.Conf)
 	}
 
-	// another address: pending, nothing applied
-	rem.Status = store.StatusDead
-	res = ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net"), tok.Add(3*time.Hour), now, now, cfg)
-	pc := findPending(st, rem.Address, store.PendingAddressChange, "yamn5@mixmin.net")
-	if !hasResult(res, "", Quarantined, "names the address yamn5@mixmin.net") || pc == nil || pc.Old != "yamn4@mixmin.net" ||
-		rem.Address != "yamn4@mixmin.net" || st.Remailers["yamn5@mixmin.net"] != nil || !rem.Conf.LastUpdate.Equal(tok.Add(time.Hour)) {
-		t.Errorf("address: %v %+v", res, pc)
+	// another address: nothing changes, and it's no sign of life
+	rem.Status, rem.TTL = store.StatusDead, 0
+	pending, suggested := len(st.Pending), len(st.Prospective)
+	res = ApplyConfReply(st, rem, conf("yamn4", "yamn5@mixmin.net", "new new@example.org 1234567890abcdef1234567890abcdef 4:0.2.7 M 2026-10-20 2026-11-03"),
+		tok.Add(3*time.Hour), now, now, cfg)
+	if len(res) != 1 || !hasResult(res, "", Rejected, "names another address: yamn5@mixmin.net") || len(st.Pending) != pending || len(st.Prospective) != suggested ||
+		rem.Address != "yamn4@mixmin.net" || st.Remailers["yamn5@mixmin.net"] != nil || !rem.Conf.LastUpdate.Equal(tok.Add(time.Hour)) ||
+		rem.Status != store.StatusDead || rem.TTL != 0 {
+		t.Errorf("address: %v %+v", res, rem)
 	}
-	if rem.Status != store.StatusActive {
-		t.Errorf("status %s", rem.Status)
+	// nor is one with another nick
+	ApplyConfReply(st, rem, conf("mix4", "yamn4@mixmin.net"), tok.Add(3*time.Hour), now, now, cfg)
+	if rem.Status != store.StatusDead || rem.TTL != 0 {
+		t.Errorf("another nick restored: %+v", rem)
 	}
-	// the old address seen again
 	ApplyConfReply(st, rem, conf("yamn4", "yamn4@mixmin.net"), tok.Add(4*time.Hour), now, now, cfg)
-	if !pc.OldSeen.Equal(tok.Add(4 * time.Hour)) {
-		t.Errorf("OldSeen %s", pc.OldSeen)
+	if rem.Status != store.StatusActive || rem.TTL != store.DefaultTTL {
+		t.Errorf("a good conf didn't restore: %+v", rem)
 	}
 
 	// a nick taken by another remailer, and a long one
