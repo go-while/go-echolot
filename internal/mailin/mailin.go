@@ -16,7 +16,8 @@
 // Mail that isn't a valid reply goes to the errors directory (Y-12):
 // errors/<name> plus errors/<name>.reason, a few "key: value" lines.
 // Moved files get the move time as mtime, and PruneErrors removes them
-// after ErrorRetention.  Maildir/cur and Maildir/tmp are never touched.
+// after ErrorRetention.  When the directory is full (DefaultMaxErrorMails,
+// DefaultMaxErrorBytes), rejected mail is deleted instead.  Maildir/cur and Maildir/tmp are never touched.
 package mailin
 
 import (
@@ -35,6 +36,15 @@ const MaxSize = 1 << 20
 
 // ErrorRetention is how long mail stays in the errors directory (§5.1).
 const ErrorRetention = 7 * 24 * time.Hour
+
+// Limits of the errors directory: anyone can send mail there, and it's in
+// the state directory, so it mustn't fill the disk.  Mail without a valid
+// token may take half of each; the rest is for mail with one, such as
+// bounces.  Beyond them, a rejected mail is logged and deleted.
+const (
+	DefaultMaxErrorMails = 2000
+	DefaultMaxErrorBytes = 100 << 20
+)
 
 // Defaults of the Scanner's retry budget for transient handler errors.
 const (

@@ -351,6 +351,61 @@ func TestRejected(t *testing.T) {
 	}
 }
 
+// TestErrorsLimit: mail without a token takes at most half of the errors
+// directory, by number and by size; the rest is for mail with one.
+func TestErrorsLimit(t *testing.T) {
+	kept := func(e *env) (n int) {
+		des, _ := os.ReadDir(e.errors)
+		for _, de := range des {
+			if !strings.HasSuffix(de.Name(), ".reason") {
+				n++
+			}
+		}
+		return n
+	}
+	pad := func(s string) string { return s + strings.Repeat("x", 10_000-len(s)) }
+	junk := pad(reply("pinger@pinger.example.org"))
+	bounce := pad(reply(addr(t, token.KindKey, 5, t0.Add(-time.Hour))))
+	fail := func(int) error { return Permanent(errors.New("no")) }
+	for _, tc := range []struct {
+		name  string
+		mails int
+		bytes int64
+	}{
+		{"mails", 6, 0},
+		{"bytes", 0, 70_000}, // six mails and their reason files
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.h.next = fail
+			e.s.MaxErrorMails, e.s.MaxErrorBytes = tc.mails, tc.bytes
+			for scan := range 3 { // the second and third find the directory full
+				for i := range 5 {
+					e.put(t, fmt.Sprintf("junk%d-%d", scan, i), junk, time.Hour)
+				}
+				if res := e.scan(t); res != (Result{Rejected: 5}) {
+					t.Fatalf("result %+v", res)
+				}
+			}
+			if n := kept(e); n != 3 {
+				t.Errorf("%d junk mails kept, want 3", n)
+			}
+			for i := range 10 {
+				e.put(t, fmt.Sprintf("bounce%d", i), bounce, time.Hour)
+			}
+			if res := e.scan(t); res != (Result{Rejected: 10}) {
+				t.Fatalf("result %+v", res)
+			}
+			if n := kept(e); n != 6 {
+				t.Errorf("%d mails kept, want 6", n)
+			}
+			if des, _ := os.ReadDir(filepath.Join(e.maildir, "new")); len(des) != 0 {
+				t.Errorf("%d left in new/", len(des))
+			}
+		})
+	}
+}
+
 func TestErrorsNameTaken(t *testing.T) {
 	e := newEnv(t)
 	if err := os.MkdirAll(e.errors, 0o700); err != nil {
