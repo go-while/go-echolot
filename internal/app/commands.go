@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-while/go-echolot/internal/config"
 	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/replies"
 	"github.com/go-while/go-echolot/internal/store"
@@ -90,6 +91,9 @@ func add(st *store.State, args []string, now time.Time) ([]string, error) {
 	addr := args[0]
 	if !replies.ValidAddress(addr) {
 		return nil, fmt.Errorf("%q is not a remailer address yamn accepts", addr)
+	}
+	if !config.IsMailAddress(addr) {
+		return nil, fmt.Errorf("%q is not an address mail can be sent to", addr)
 	}
 	if r := find(st, addr); r != nil {
 		return nil, fmt.Errorf("%s is already known (as %s)", addr, r.Address)

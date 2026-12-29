@@ -115,6 +115,8 @@ func (c *Config) Validate() error {
 
 	check(c.Health.Notify == "" || IsMailAddress(c.Health.Notify),
 		"health.notify must be a plain address like remops@example.org, not %q", c.Health.Notify)
+	check(!strings.HasSuffix(strings.ToLower(c.Health.Notify), ".onion") || c.Mail.TorSocks != "",
+		"health.notify at a .onion host needs mail.tor_socks")
 	if _, _, err := c.Health.DailyStatus(); err != nil {
 		errs = append(errs, err)
 	}

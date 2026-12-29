@@ -154,6 +154,7 @@ func TestValidateErrors(t *testing.T) {
 		{func(c *Config) { c.Signing.Enabled, c.Schedule.PubringCheckInterval = true, 2*time.Hour }, "schedule.pubring_check_interval must be at most 1h0m0s when signing"},
 
 		{func(c *Config) { c.Health.Notify = "remops" }, "health.notify must be a plain address"},
+		{func(c *Config) { c.Health.Notify = "remops@" + strings.Repeat("a", 56) + ".onion" }, "health.notify at a .onion host needs mail.tor_socks"},
 		{func(c *Config) { c.Health.Notify = "rémops@example.org" }, "health.notify must be a plain address"}, // mailout refuses these too
 		{func(c *Config) { c.Health.Notify = "remops%example.org@example.net" }, "health.notify must be a plain address"},
 		{func(c *Config) { c.Health.Notify = "remops@[192.0.2.1]" }, "health.notify must be a plain address"},
