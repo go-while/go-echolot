@@ -529,3 +529,26 @@ func TestHealthSubjectLongestSitename(t *testing.T) {
 		}
 	}
 }
+
+// TestPeerErrorText: a peer's HTTP status text can't put control
+// characters into the status.
+func TestPeerErrorText(t *testing.T) {
+	h, _, _ := healthHarness(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		c, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Close()
+		fmt.Fprint(c, "HTTP/1.1 503 \x1b]2;owned\a\xff\u202e down\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+	}))
+	defer srv.Close()
+	h.cfg.Peers = []config.Peer{{Name: "bad", Mlist2: srv.URL + "/mlist2.txt"}}
+	h.restart()
+	h.d.CheckPeers(context.Background(), h.clock.Now())
+	h.wantCheck("peer_bad", health.Warn, "503 ?]2;owned??? down")
+	if got := bounded(strings.Repeat("é", 150)); len(got) != 203 || !strings.HasSuffix(got, "é...") {
+		t.Errorf("cut: %d %q", len(got), got)
+	}
+}

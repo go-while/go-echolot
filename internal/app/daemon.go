@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-while/go-echolot/internal/chain"
 	"github.com/go-while/go-echolot/internal/config"
@@ -51,13 +53,21 @@ const (
 	maxLoggedErrors  = 5 // per reply: a reply is attacker-controlled text
 )
 
-// bounded cuts s for the log.
+// bounded cuts s for the log and the status, and replaces what isn't
+// printable: it may hold text of a remailer or a peer, and the status is
+// shown in terminals.
 func bounded(s string) string {
 	const n = 200
+	more := ""
 	if len(s) > n {
-		return s[:n] + "..."
+		s, more = s[:n], "..."
 	}
-	return s
+	return strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, s) + more
 }
 
 // Daemon is the running pinger: `go-echolot run`.
