@@ -43,6 +43,9 @@ func TestAddDelete(t *testing.T) {
 	}{
 		{[]string{"yamn@VIREBENT.art"}, "already known"},
 		{[]string{"a b@x.org"}, "not a remailer address"},
+		{[]string{"-a@x.org"}, "not an address mail can be sent to"},
+		{[]string{"a%b@x.org"}, "not an address mail can be sent to"},
+		{[]string{"a@x..org"}, "not an address mail can be sent to"},
 		{[]string{"x@x.org", "Victor"}, "nick"},
 		{[]string{"x@x.org", "abcdefghijklm"}, "at most 12"},
 		{[]string{"x@x.org", "victor"}, "pinned to yamn@virebent.art"},
