@@ -274,7 +274,8 @@ func (s *Scanner) retry(path string, delivered, now time.Time, err error) outcom
 func (s *Scanner) reject(path string, delivered, now time.Time, reason Reason, detail error) outcome {
 	name := filepath.Base(path)
 	d := sanitize(detail.Error(), 200)
-	if !s.room(path, reason) {
+	size, ok := s.room(path, reason)
+	if !ok {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			s.Log.Error("mailin: removing rejected mail", "file", sanitize(name, 80), "err", err)
 			return pending
@@ -290,6 +291,8 @@ func (s *Scanner) reject(path string, delivered, now time.Time, reason Reason, d
 		s.Log.Error("mailin: moving to errors", "file", sanitize(name, 80), "err", err)
 		return pending
 	}
+	s.errs.mails++
+	s.errs.bytes += size
 	delete(s.failures, name)
 	s.Log.Info("mailin: rejected", "file", sanitize(name, 80), "reason", string(reason), "detail", d)
 	return rejected

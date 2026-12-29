@@ -71,9 +71,12 @@ type usage struct {
 	bytes int64
 }
 
-// room reports whether the errors directory has room for the mail src
-// (see DefaultMaxErrorMails), and counts it if so.
-func (s *Scanner) room(src string, reason Reason) bool {
+// reasonSize is more than a reason file ever has.
+const reasonSize = 1024
+
+// room reports whether the errors directory has room for the mail src (see
+// DefaultMaxErrorMails), and how many bytes it will take there.
+func (s *Scanner) room(src string, reason Reason) (size int64, ok bool) {
 	if s.errs == nil {
 		s.errs = &usage{}
 		entries, err := os.ReadDir(s.ErrorsDir)
@@ -99,16 +102,11 @@ func (s *Scanner) room(src string, reason Reason) bool {
 	if reason != ReasonHandler && reason != ReasonRetries {
 		mails, bytes = mails/2, bytes/2
 	}
-	var size int64
+	size = reasonSize
 	if fi, err := os.Lstat(src); err == nil {
-		size = min(fi.Size(), MaxSize)
+		size += min(fi.Size(), MaxSize)
 	}
-	if s.errs.mails+1 > mails || s.errs.bytes+size > bytes {
-		return false
-	}
-	s.errs.mails++
-	s.errs.bytes += size
-	return true
+	return size, s.errs.mails < mails && s.errs.bytes+size <= bytes
 }
 
 // taken reports whether path exists (as anything, symlinks included).
