@@ -37,7 +37,7 @@ Contents:
 | Expired keys | Never published, never pinged. |
 | Ping history | Kept 12 days per *address*, independent of key expiry. This is a deliberate change from Echolot. |
 | Discovery | Operator-maintained list. Other remailers' conf replies only produce *suggestions*. |
-| Key changes | Normal rotation is accepted automatically. An unexpected key change or nick change goes into quarantine until the operator approves or 24 h pass. A conf that names another address changes nothing. |
+| Key changes | Normal rotation is accepted automatically. An unexpected key change or nick change goes into quarantine until the operator approves or 24 h pass. A conf that names another address changes nothing about the remailer. |
 | Proof of possession | A key is published only after a ping encrypted to it has come back (§9.2). A forger who can send mail to the pinger but can't read the remailer's mail never gets a key published. |
 | Signatures | minisign-compatible Ed25519 detached signatures (`*.minisig`) with a signed trusted comment carrying the file name, time and expiry. |
 | Client cross-check | New yamn `urls.pingers` list, `key_quorum` N-of-M, and per-remailer median stats. Specified in §9.6 so it can be done as an independent yamn PR. |
@@ -607,7 +607,7 @@ The reply may contain 0..n summary lines and blocks; they are paired in order by
 
 Caps that matter: `middle`, and `v2`. Everything else goes into the options string as in §7.3.
 
-**"not a remailer":** `^\s*not\s+a\s+remailer\b` at the very start of the body (`E:Conf.pm:47-54`). go-echolot sets `PingIt=Fetch=false` and status `disabled: not a remailer`, and logs a warning. Echolot did this silently (`E:Storage/File.pm:1233-1250`). The reply is ignored, with a warning, for a remailer with a proven key that hasn't expired and wasn't rejected, and when its token isn't newer than the remailer's last conf or key reply: a token can be used by anyone who saw it for 7 days. A remailer that really stops loses its pings and drops out anyway.
+**"not a remailer":** `^\s*not\s+a\s+remailer\b` at the very start of the body (`E:Conf.pm:47-54`). go-echolot sets `PingIt=Fetch=false` and status `disabled: not a remailer`, and logs a warning. Echolot did this silently (`E:Storage/File.pm:1233-1250`). The reply is ignored, with a warning, for a remailer with a proven key that hasn't expired and wasn't rejected, and when its token isn't newer than the remailer's stored conf (`LastUpdate`) and keys (`LastSeen`): a token can be used by anyone who saw it for 7 days. A remailer that really stops loses its pings and drops out anyway.
 
 ---
 
