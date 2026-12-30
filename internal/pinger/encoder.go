@@ -83,8 +83,9 @@ const (
 
 // YamnEncoder runs the yamn client (design §6.3).  Each call gets a fresh
 // directory D (mode 0700) holding a pubring.mix with exactly the keys of
-// the chain and a yamn.yml that never fetches, never pins and never
-// sends; yamn writes the encrypted mail to stdout.  D is removed after.
+// the chain, named by hopName, and a yamn.yml that never fetches, never
+// pins and never sends; yamn writes the encrypted mail to stdout.  D is
+// removed after.
 // If the mail has a From line (with_from), yamn gets --keep-from, as it
 // would remove it otherwise (Y-47).
 type YamnEncoder struct {
@@ -217,6 +218,7 @@ func (y *YamnEncoder) setup(chain []Hop) (string, error) {
 	ks := make([]replies.ParsedKey, len(chain))
 	for i, h := range chain {
 		ks[i] = h.Key
+		ks[i].Nick = hopName(i)
 	}
 	ring, err := output.Pubring(ks)
 	if err != nil {
@@ -289,20 +291,24 @@ func yamnConfig(dir, sender string) []byte {
 		"  use_expired: false\n")
 }
 
-// args returns yamn's arguments.  -l takes addresses, not nicks, so a
-// nick can't be ambiguous (Y:keymgr/public.go:139-165).  --stdout never
-// sends a dummy; --nodummy says so again.
+// hopName is the name of hop i in D's keyring and on yamn's command line,
+// which every user of the machine can read: a nick or an address there would
+// show which remailers are pinged but not listed.
+func hopName(i int) string { return "hop" + strconv.Itoa(i+1) }
+
+// args returns yamn's arguments.  --stdout never sends a dummy; --nodummy
+// says so again.
 func (y *YamnEncoder) args(dir string, chain []Hop, keepFrom bool) []string {
-	addrs := make([]string, len(chain))
-	for i, h := range chain {
-		addrs[i] = h.Address
+	names := make([]string, len(chain))
+	for i := range chain {
+		names[i] = hopName(i)
 	}
 	a := []string{"--config", filepath.Join(dir, "yamn.yml"), "--dir", dir,
 		"-m", "--stdout", "-c", "1", "--nodummy"}
 	if keepFrom {
 		a = append(a, "--keep-from")
 	}
-	return append(a, "-l", strings.Join(addrs, ","))
+	return append(a, "-l", strings.Join(names, ","))
 }
 
 // oneMail returns the single mail of yamn's mboxrd output (Y:mbox.go)

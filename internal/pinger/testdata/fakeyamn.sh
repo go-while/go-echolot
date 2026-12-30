@@ -20,7 +20,7 @@ ls -A "$dir" > "$rec/ls"
 cp "$dir/yamn.yml" "$dir/pubring.mix" "$rec/"
 stat -c %a "$dir" > "$rec/mode"
 echo "$dir" > "$rec/dir"
-first=${chain%%,*}
+first=$(awk -v n="${chain%%,*}" '$1 == n { print $2 }' "$dir/pubring.mix")
 
 mail() {
 	printf 'From yamn Thu Oct 22 11:15:27 2026\n'

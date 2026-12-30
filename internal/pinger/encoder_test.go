@@ -89,7 +89,7 @@ func TestYamnEncoder(t *testing.T) {
 
 	dir := strings.TrimSpace(readRec(t, rec, "dir"))
 	wantArgs := []string{"--config", filepath.Join(dir, "yamn.yml"), "--dir", dir,
-		"-m", "--stdout", "-c", "1", "--nodummy", "-l", "mix@middle.example,mix@exit.example"}
+		"-m", "--stdout", "-c", "1", "--nodummy", "-l", "hop1,hop2"} // everybody can read them: no address
 	if got := strings.Split(strings.TrimSuffix(readRec(t, rec, "args"), "\n"), "\n"); !slices.Equal(got, wantArgs) {
 		t.Errorf("args:\n%q\nwant\n%q", got, wantArgs)
 	}
@@ -108,7 +108,8 @@ func TestYamnEncoder(t *testing.T) {
 	if got := strings.Fields(readRec(t, rec, "ls")); !slices.Equal(got, []string{"pubring.mix", "yamn.yml"}) {
 		t.Errorf("D holds %q", got)
 	}
-	// The keyring: exactly the hop keys, canonical.
+	// The keyring: exactly the hop keys, canonical, named as in the arguments.
+	middle.Nick, exit.Nick = "hop1", "hop2"
 	ring := readRec(t, rec, "pubring.mix")
 	kr := replies.ParseKey([]byte(ring))
 	if len(kr.Keys) != 2 || len(kr.Errors) != 0 {
@@ -148,7 +149,7 @@ func TestYamnEncoderKeepFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Split(strings.TrimSuffix(readRec(t, rec, "args"), "\n"), "\n")
-	if !slices.Contains(args, "--keep-from") || args[len(args)-1] != "mix@exit.example" {
+	if !slices.Contains(args, "--keep-from") || args[len(args)-1] != "hop1" {
 		t.Errorf("args %q", args)
 	}
 }
@@ -209,7 +210,7 @@ func TestYamnEncoderChecks(t *testing.T) {
 	bin, rec := fakeYamn(t, "ok")
 	key := testKey(t, "exit", "mix@exit.example")
 	other := testKey(t, "other", "mix@other.example")
-	dup := testKey(t, "exit", "mix@third.example") // same nick
+	dup := testKey(t, "third", key.Address)
 	mismatch := HopOf(key)
 	mismatch.KeyID = other.KeyID
 	good := testPingMail(t, false)
@@ -223,7 +224,7 @@ func TestYamnEncoderChecks(t *testing.T) {
 		"no sender":     {YamnEncoder{Binary: bin}, []Hop{HopOf(key)}, good},
 		"no hops":       {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, nil, good},
 		"keyid":         {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, []Hop{mismatch}, good},
-		"same nick":     {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, []Hop{HopOf(key), HopOf(dup)}, good},
+		"same address":  {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, []Hop{HopOf(key), HopOf(dup)}, good},
 		"too large":     {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, []Hop{HopOf(key)}, append(good, make([]byte, MaxBody)...)},
 		"not a mail":    {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, []Hop{HopOf(key)}, []byte("no header")},
 		"too many hops": {YamnEncoder{Binary: bin, Sender: "pinger@example.org"}, make([]Hop, 11), good},
@@ -245,7 +246,7 @@ func TestSelfTestFake(t *testing.T) {
 	if err := SelfTest(context.Background(), enc, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(readRec(t, rec, "args"), "selftest@example.invalid") {
+	if !strings.Contains(readRec(t, rec, "pubring.mix"), " selftest@example.invalid ") {
 		t.Error("selftest chain not used")
 	}
 	bin, _ = fakeYamn(t, "exit1")
