@@ -215,7 +215,11 @@ func Publishable(rem *store.Remailer, now time.Time, requireProof bool) *store.K
 			answered = k.AnsweredAt
 		}
 	}
+	newest := newestProven(rem)
 	return first(rem, func(k *store.Key) bool {
+		if _, expires := minDates(k); older(k, newest) && !now.Before(expires.End()) {
+			return false // listed again with a later end
+		}
 		since := k.AnsweredAt
 		if !Proven(k) {
 			since = k.FirstSeen // it is pinged since then
