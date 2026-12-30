@@ -23,6 +23,7 @@ var curves = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.Cu
 func Client(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{CurvePreferences: curves}
+	tr.MaxResponseHeaderBytes = 64 << 10 // Go's default is 10 MiB, and errors quote its text
 	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: checkRedirect}
 }
 

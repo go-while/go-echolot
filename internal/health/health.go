@@ -569,8 +569,9 @@ func ParseGenerated(data []byte) (time.Time, error) {
 		}
 		v = strings.TrimSpace(v)
 		for _, layout := range generatedLayouts {
-			if t, err := time.Parse(layout, v); err == nil {
-				return t.UTC(), nil
+			t, err := time.Parse(layout, v)
+			if t = t.UTC(); err == nil && t.Year() >= 2000 && t.Year() <= 9999 { // JSON has only the years 0 to 9999
+				return t, nil
 			}
 		}
 		return time.Time{}, fmt.Errorf("can't read the time in Generated: %.40q", v)

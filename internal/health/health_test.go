@@ -251,6 +251,7 @@ func TestParseGenerated(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"", "Stats-Version: 2.0\n", "Generated: yesterday\n",
+		"Generated: Sat, 01 Jan 0000 00:30:00 +0500\n", "Generated: Fri, 31 Dec 9999 23:30:00 -0500\n",
 		strings.Repeat("x\n", 10) + "Generated: Fri 23 Oct 2026 12:00:00 GMT\n"} {
 		if _, err := ParseGenerated([]byte(in)); err == nil {
 			t.Errorf("%q parsed", in)
