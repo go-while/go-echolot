@@ -329,10 +329,10 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 		failed = d.unmatched("getkeyconf: not a remailer with fetch on", only, queued)
 	}
 	for i, q := range due {
-		err := d.sendRequest(ctx, q.id, q.addr, q.kind)
-		if q.extra && !errors.Is(err, mailout.ErrRateLimited) {
-			d.confAsked(q.id, at) // also if it failed: the daily request asks again
+		if q.extra && !d.confAsked(q.id, at) {
+			continue // it would be asked again at every tick
 		}
+		err := d.sendRequest(ctx, q.id, q.addr, q.kind) // if it fails, the daily request asks again
 		if ctx.Err() != nil {
 			left := len(due) - i
 			if err == nil {
@@ -381,8 +381,9 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 	return failed
 }
 
-// confAsked records that remailer id was asked for a second conf like NewConf.
-func (d *Daemon) confAsked(id int, at time.Time) {
+// confAsked records that remailer id is asked for a second conf like NewConf,
+// and reports whether it could.
+func (d *Daemon) confAsked(id int, at time.Time) bool {
 	err := d.st.Update(func(st *store.State) error {
 		if r := st.RemailerByID(id); r != nil {
 			r.ConfAsked = at.UTC()
@@ -390,8 +391,9 @@ func (d *Daemon) confAsked(id int, at time.Time) {
 		return nil
 	})
 	if err != nil {
-		d.log.Error("extra conf request not recorded", "id", id, "err", err)
+		d.log.Error("extra conf request not recorded, so not sent", "id", id, "err", err)
 	}
+	return err == nil
 }
 
 // tokenTime returns the time for a new token of kind for remailer id:

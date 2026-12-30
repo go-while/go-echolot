@@ -510,11 +510,12 @@ func TestExtraConfOnce(t *testing.T) {
 		name  string
 		fail  error // of the first one
 		again bool  // every reply has other options again
-		more  int   // extra requests on the rest of the day
+		full  bool  // state.json can't be written
 	}{
-		{"fails for the moment", errors.New("450 later"), false, 0},
-		{"not tried, mail.max_per_hour is reached", mailout.ErrRateLimited, false, 1},
-		{"other options in every reply", nil, true, 0},
+		{"fails for the moment", errors.New("450 later"), false, false},
+		{"not tried, mail.max_per_hour is reached", mailout.ErrRateLimited, false, false},
+		{"other options in every reply", nil, true, false},
+		{"can't be recorded", nil, false, true},
 	} {
 		h := newHarness(t, false)
 		h.command("add", addr, "yamn4")
@@ -529,17 +530,29 @@ func TestExtraConfOnce(t *testing.T) {
 			return sched.Due(h.d.schedKey, addr+"|conf", h.clock.Now(), h.cfg.Schedule.ConfRequestInterval, tick)
 		}
 		other()
+		if tc.full {
+			file := filepath.Join(h.cfg.Paths.StateDir, "state.json")
+			os.Remove(file)
+			os.Mkdir(file, 0o700)
+		}
 		h.clock.Advance(30 * time.Minute)
 		h.mailer.fail = tc.fail
 		h.d.Requests(context.Background(), h.clock.Now(), nil, false)
 		h.mailer.fail = nil
-		n, want := 0, tc.more
+		n, want := 0, 0
 		if tc.fail == nil {
-			want++ // the first one went out
+			if !tc.full {
+				want++ // the first one went out
+			}
 			if daily() {
 				want++
 			}
 		}
+		h.st.View(func(st *store.State) {
+			if tc.fail == mailout.ErrRateLimited && st.Remailers[addr].ConfAsked.IsZero() {
+				want++ // another request was due before it and stopped there: next tick
+			}
+		})
 		for {
 			for _, m := range h.mailer.take() {
 				if bytes.Contains(m.Data, []byte("\nSubject: remailer-conf\n")) {
