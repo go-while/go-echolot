@@ -85,6 +85,20 @@ func TestSecretChecks(t *testing.T) {
 	open(t, dir)
 }
 
+// TestLockMode: another local user who can open the lock file can lock it
+// and so keep the daemon from starting.  Earlier versions made it 0644.
+func TestLockMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lock")
+	if err := errors.Join(os.WriteFile(path, nil, 0o600), os.Chmod(path, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	open(t, dir)
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+}
+
 func TestLock(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
