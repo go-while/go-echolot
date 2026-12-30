@@ -424,4 +424,10 @@ func TestExpire(t *testing.T) {
 	if victor.Keys != nil || st.Pending != nil || st.Prospective != nil {
 		t.Errorf("%v %v", victor.Keys, st.Pending)
 	}
+	// Of two long outages the first still counts.
+	victor.Keys = map[string]*store.Key{"x": {LastSeen: now.Add(-107 * day), AnsweredAt: now.Add(-107 * day), ProvenAt: now.Add(-107 * day)}}
+	victor.Pauses = store.Pauses{{From: now.Add(-107 * day), To: now.Add(-52 * day)}, {From: now.Add(-51 * day), To: now}}
+	if Expire(st, now, cfg); len(victor.Keys) != 1 || len(victor.Pauses) != 2 {
+		t.Errorf("%v %v", victor.Keys, victor.Pauses)
+	}
 }

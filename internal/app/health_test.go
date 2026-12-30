@@ -624,9 +624,6 @@ func TestSilence(t *testing.T) {
 			silent(55) // longer than a key is kept
 		}
 		recover()
-		if !sent {
-			answer("ccc") // or its key goes now
-		}
 		stats()
 		silent(4)
 		h.st.View(func(st *store.State) {

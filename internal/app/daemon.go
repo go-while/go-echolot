@@ -637,13 +637,10 @@ func (d *Daemon) BuildKeys(at time.Time) (failed int) {
 // Daily expires keys, confs, suggestions and pending changes, and prunes
 // the old files (design §5.1).
 func (d *Daemon) Daily(at time.Time) {
-	_, silent := d.silence(at)
 	var results []keys.Result
 	var ids map[int]bool
 	if err := d.st.Update(func(st *store.State) error {
-		if !silent { // it needs the keys that answered last, however old
-			results = keys.Expire(st, at, d.cfg.Keys)
-		}
+		results = keys.Expire(st, at, d.cfg.Keys)
 		expireFromlines(st, at)
 		ids = map[int]bool{}
 		for _, r := range st.Remailers {
