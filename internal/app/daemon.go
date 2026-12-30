@@ -477,7 +477,9 @@ func (d *Daemon) Handle(ctx context.Context, tok token.Token, m *mailin.Message)
 			if at.IsZero() || at.After(now) {
 				at = now
 			}
-			d.recordBounce(addr, at)
+			if err := d.recordBounce(addr, at); err != nil {
+				return err // transient: try again next scan
+			}
 		}
 		// Kept in mail-errors for the operator (§9.4), not processed.
 		return mailin.Permanent(fmt.Errorf("bounce for remailer id %d (%s)", tok.ID, addr))

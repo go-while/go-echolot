@@ -210,10 +210,22 @@ func TestHealthBounces(t *testing.T) {
 	h.wantCheck("bounces", health.OK, "none")
 	bounceTo, _ := h.d.minter.Address(token.Token{Kind: token.KindBounce, ID: 1, Time: h.clock.Now().Add(-time.Hour)})
 	h.deliver("From: MAILER-DAEMON@relay.example\nX-Original-To: " + bounceTo + "\nSubject: Undelivered Mail\n\nsorry\n")
+	state := filepath.Join(h.cfg.Paths.StateDir, "state.json")
+	os.Remove(state)
+	os.Mkdir(state, 0o700) // so it can't be written
 	h.d.ScanMail(context.Background())
+	os.Remove(state)
+	h.d.ScanMail(context.Background()) // tried again, not lost
 	h.wantCheck("bounces", health.Warn, "yamn@virebent.art")
 	h.restart()
 	h.wantCheck("bounces", health.Warn, "yamn@virebent.art")
+	last := h.clock.Now()
+	h.d.recordBounce("yamn@virebent.art", last.Add(-time.Hour)) // an older one that is tried again
+	h.d.st.View(func(st *store.State) {
+		if at := st.Health.Bounces["yamn@virebent.art"]; !at.Equal(last) {
+			t.Errorf("the last bounce was at %s, not %s", last, at)
+		}
+	})
 	h.clock.Advance(25 * time.Hour)
 	h.wantCheck("bounces", health.OK, "none")
 }
