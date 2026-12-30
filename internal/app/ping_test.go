@@ -361,6 +361,7 @@ func TestBrokenChains(t *testing.T) {
 		h.command("add", stored[nick], nick)
 		h.st.Update(func(st *store.State) error {
 			r := st.Remailers[stored[nick]]
+			r.ShowIt = true
 			r.Conf = &store.Conf{Nick: nick, Caps: fmt.Sprintf(`$remailer{"%s"} = "<%s> v2";`, nick, k.Address)}
 			r.Keys = map[string]*store.Key{k.KeyID: {KeyID: k.KeyID, Nick: nick, Address: k.Address, Version: k.Version,
 				Caps: k.Caps, Created: k.Created, Expires: k.Expires, PK: store.PublicKey(k.PK), LastSeen: h.clock.Now(),
@@ -401,5 +402,40 @@ func TestBrokenChains(t *testing.T) {
 	}
 	if !strings.Contains(h.log.String(), "mail.max_per_hour reached: chain pings left") || len(h.st.ChainPings(time.Time{})) != before {
 		t.Errorf("rate limit: %d chain pings\n%s", len(h.st.ChainPings(time.Time{})), h.log)
+	}
+
+	// The first hop sees the address of the second: hidden ones only by name.
+	h.mailer.fail = nil
+	broken := func() bool {
+		h.command("buildstats")
+		b, _ := os.ReadFile(filepath.Join(h.cfg.Paths.ResultsDir, "mlist2.txt"))
+		return strings.Contains(string(b), "\n(")
+	}
+	public := broken()
+	setCaps := func(old, new string) {
+		h.st.Update(func(st *store.State) error {
+			c := st.Remailers["yamn4@mixmin.net"].Conf
+			c.Caps = strings.Replace(c.Caps, old, new, 1)
+			return nil
+		})
+	}
+	setCaps(" v2", " testing v2")
+	test := broken()
+	setCaps(" testing v2", " v2")
+	again := broken()
+	h.command("set", "showit=off", "yamn4@mixmin.net")
+	if hidden := broken(); !public || test || !again || hidden {
+		t.Errorf("the broken chain is public: %v, one is testing: %v, not any more: %v, hidden: %v", public, test, again, hidden)
+	}
+	h.command("sendchainpings", "all")
+	for at := h.clock.Now(); at.Before(h.clock.Now().Add(8 * 24 * time.Hour)); at = at.Add(h.cfg.Schedule.Tick) {
+		h.d.ChainPings(context.Background(), at, nil, false)
+	}
+	if n := len(h.mailer.take()); n != 0 {
+		t.Errorf("%d chain pings with a hidden remailer", n)
+	}
+	h.command("sendchainpings", "yamn@virebent.art:yamn4@mixmin.net")
+	if n := len(h.mailer.take()); n != 1 {
+		t.Errorf("%d chain pings, want the one named", n)
 	}
 }

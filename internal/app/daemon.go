@@ -94,6 +94,7 @@ type Daemon struct {
 
 	chainRes chain.Result // the last evaluation of the chains (§8.2)
 	chainAt  time.Time    // when it was made; zero: not yet
+	chainFor []string     // the nicks that were listed then
 
 	signer *signer // nil: signing is off (§9.5)
 

@@ -728,7 +728,7 @@ relDay[d]   = sentDay[d] > 0 ? recvDay[d] / sentDay[d] : undefined
 ### 8.2 Chain pings (phase 3; `E:Chain.pm:126-207`, `E:Stats.pm:509-645`)
 
 **Scheduling:**
-- Every pair (A, B), A ≠ B, of pingable remailers is pinged with each remailer's newest key, once a week (`2016 × 5 min`).
+- Every pair (A, B), A ≠ B, of pingable remailers that are `list-it` is pinged with each remailer's newest key, once a week (`2016 × 5 min`). A sees the address of B, so a remailer that isn't listed gets chain pings only with `sendchainpings a:b`.
 - "Intensive care" pairs are pinged daily (`288 × 5 min`). These are pairs with fewer than 3 pings and none returned, or pairs currently judged broken.
 
 **Evaluation**, refreshed at most every 4 h (`chainping_update`):
