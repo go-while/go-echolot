@@ -275,6 +275,7 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 	}
 	r.pin(pk.Nick)
 	r.seen(k)
+	k.MinCreated, k.MinExpires = minDates(k)
 	k.Nick, k.Address, k.Version, k.Caps, k.Created, k.Expires = pk.Nick, pk.Address, pk.Version, pk.Caps, pk.Created, pk.Expires
 	if k.State == store.KeyStateQuarantined {
 		if activate(r.st, rem, k) {
@@ -357,13 +358,28 @@ func rotationProblem(cur *store.Key, created civil.Date, now time.Time, window t
 	if cur == nil {
 		return ""
 	}
-	if created.Before(cur.Created) {
-		return fmt.Sprintf("created %s before the current key %s (%s)", created, cur.KeyID, cur.Created)
+	curCreated, curExpires := minDates(cur)
+	if created.Before(curCreated) {
+		return fmt.Sprintf("created %s before the current key %s (%s)", created, cur.KeyID, curCreated)
 	}
-	if left := cur.Expires.End().Sub(now); left > window {
+	if left := curExpires.End().Sub(now); left > window {
 		return fmt.Sprintf("current key %s is valid for another %s", cur.KeyID, left.Round(time.Minute))
 	}
 	return ""
+}
+
+// minDates returns the earliest dates k was stored with.  A rotation is judged
+// by them: once the remailer lists its next key, nobody contradicts who lists
+// the old one with later dates, to keep out the next.
+func minDates(k *store.Key) (created, expires civil.Date) {
+	created, expires = k.Created, k.Expires
+	if !k.MinCreated.IsZero() && k.MinCreated.Before(created) {
+		created = k.MinCreated
+	}
+	if !k.MinExpires.IsZero() && k.MinExpires.Before(expires) {
+		expires = k.MinExpires
+	}
+	return created, expires
 }
 
 // pend finds or adds the pending change kind old -> new for rem and records

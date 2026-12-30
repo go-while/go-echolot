@@ -551,6 +551,25 @@ func TestKeysBoundedListed(t *testing.T) {
 	}
 }
 
+// TestNextKeyAfterForgedDates: two replies raise the dates of the current key.
+// The remailer's next key is a normal rotation all the same.
+func TestNextKeyAfterForgedDates(t *testing.T) {
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	cur := rem.Keys[pk(yamnLine).KeyID]
+	SetProven(cur, now)
+	forged := yamnLine[:len(yamnLine)-len("2026-10-23")] + "2027-10-01"
+	apply(st, rem.Address, now.Add(-50*time.Minute), forged)
+	apply(st, rem.Address, now.Add(-10*time.Minute), forged)
+	if cur.Expires.String() != "2027-10-01" {
+		t.Fatalf("%+v", cur)
+	}
+	res := apply(st, rem.Address, now, yamnNext)
+	if k := rem.Keys[pk(yamnNext).KeyID]; k == nil || k.State != store.KeyStateActive {
+		t.Errorf("the next key: %+v, %v", k, res)
+	}
+}
+
 // TestNewKeyOnOldToken: the next key, listed by somebody else on a token from
 // before the current key was last seen, isn't stored: it would count as older.
 func TestNewKeyOnOldToken(t *testing.T) {
