@@ -117,8 +117,9 @@ type Remailer struct {
 	ShowIt          bool            `json:"showit"`
 	Added           time.Time       `json:"added"`
 	Conf            *Conf           `json:"conf,omitempty"`
-	NewConf         *Conf           `json:"new_conf,omitempty"` // a conf with other caps, from one reply so far (design §9.2)
-	Keys            map[string]*Key `json:"keys,omitempty"`     // by keyid
+	NewConf         *Conf           `json:"new_conf,omitempty"`  // a conf with other caps, from one reply so far (design §9.2)
+	ConfAsked       time.Time       `json:"conf_asked,omitzero"` // when it was last asked for a second one like NewConf
+	Keys            map[string]*Key `json:"keys,omitempty"`      // by keyid
 }
 
 // Conf is a remailer's last accepted remailer-conf reply.
@@ -129,7 +130,6 @@ type Conf struct {
 	LastUpdate time.Time `json:"last_update"` // token time of the request
 	Received   time.Time `json:"received"`
 	DontExpire bool      `json:"dont_expire,omitempty"`
-	Asked      bool      `json:"asked,omitempty"` // NewConf only: a second one was asked for
 }
 
 // Key is a yamn key of a remailer.
