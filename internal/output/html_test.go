@@ -239,6 +239,28 @@ func TestHTMLHostile(t *testing.T) {
 	}
 }
 
+// TestQuotedToken: a reply that quotes our request is published without the
+// MAC of its reply address, with which anyone could answer the request.
+func TestQuotedToken(t *testing.T) {
+	const mac = "3f9a0c51d2e47b08"
+	const keep = "alpha alpha@example.org 0123456789abcdef0123456789abcdef 4:0.2.8 E 2026-10-01 2027-01-29\nhttps://example.org/?id=" + mac + "\n"
+	for _, s := range []string{
+		"1792560000=" + mac, "1792560000=3D" + mac, "1792560000%3D" + strings.ToUpper(mac), "1792560000&#61;" + mac,
+		// split, as in the parts of a MIME mail
+		"17925=\r\n60000=3D" + mac, "1792560000=\r\n=3D" + mac, "1792560000=3D3f9a=\r\n0c51d2e47b08",
+		"1792560000=\n> " + mac, "1792560000=<wbr>" + mac,
+	} {
+		got := string(cleanBody([]byte("On Monday, pinger+key.12=" + s + "@pinger.example.org wrote:\n" + keep)))
+		if !strings.HasSuffix(got, "...@pinger.example.org wrote:\n"+keep) || strings.Contains(got, "0c51d2e47b08@") {
+			t.Errorf("%q: %q", s, got)
+		}
+	}
+	const part, help = "--b\nContent-Transfer-Encoding: base64\nX-Y: z\n\n", "\nThen put the text there.\n"
+	if got := string(cleanBody([]byte(part + "cGlu\nZ2Vy\n--b--\n" + part + help))); got != part+"...\n--b--\n"+part+help {
+		t.Errorf("base64 part: %q", got)
+	}
+}
+
 // checkHTML parses a page and fails on anything active: scripts, event
 // handlers, frames, and links that leave the results directory.
 func checkHTML(t *testing.T, name string, data []byte) {
