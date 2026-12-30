@@ -210,6 +210,7 @@ func (d *Daemon) Run(ctx context.Context, hup <-chan os.Signal) error {
 	}()
 	d.markStart(d.clock.Now())
 	d.warnDailyStatus()
+	d.closePrivate()
 	// pinger.pub at once, and the keyrings a pubring_debounce after the
 	// start instead of at the next pubring_check_interval, so a new
 	// pinger's files are there within minutes.
@@ -226,6 +227,21 @@ func (d *Daemon) Run(ctx context.Context, hup <-chan os.Signal) error {
 	err := d.loop.Run(ctx)
 	sdnotify.Notify(sdnotify.Stopping)
 	return err
+}
+
+// closePrivate takes the private results directory away from other local
+// users: earlier versions made it 0755.
+func (d *Daemon) closePrivate() {
+	dir := d.cfg.Paths.PrivateResultsDir
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm()&0o007 == 0 {
+		return
+	}
+	if err := os.Chmod(dir, fi.Mode().Perm()&^0o007); err != nil {
+		d.log.Warn("other local users can read the private results", "dir", dir, "err", err)
+		return
+	}
+	d.log.Info("private results closed to other local users", "dir", dir)
 }
 
 // Tick runs one scheduler tick: the requests, then the pings due at.

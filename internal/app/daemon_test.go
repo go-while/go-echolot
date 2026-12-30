@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -566,6 +567,22 @@ func TestApproveNick(t *testing.T) {
 	sent := h.mailer.take()
 	if len(sent) != 2 || !bytes.Contains(sent[1].Data, []byte("\nSubject: remailer-conf\n")) {
 		t.Errorf("%q, %d mails", out, len(sent))
+	}
+}
+
+// TestClosePrivate: a private results directory of an earlier version is
+// closed to other local users at the start; a group keeps its access.
+func TestClosePrivate(t *testing.T) {
+	h := newHarness(t, false)
+	dir := h.cfg.Paths.PrivateResultsDir
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.Chmod(dir, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.d.Run(ctx, nil)
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
 	}
 }
 
