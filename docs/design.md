@@ -155,7 +155,7 @@ That is a worthwhile *yamn* refactor (testability), but it shouldn't block the p
   - Y-08 `dest_block`/`max_size` (an operator could block the pinger);
   - Y-19 reply limiter (doesn't bite, §9.4).
 - Multi-chunk mail is broken on pre-fork exits (Y-05), so **a ping must always fit in one chunk** (`maxFragLength = 17910`, `Y:yamn.go:21`). §6.3 caps it at 16 KiB.
-- The pinger needs a yamn with `--stdout`. At startup go-echolot runs a self-test: it encodes to a throwaway key and checks for exactly one mbox entry with `-----BEGIN REMAILER MESSAGE-----`. A failure is fatal and the log names the minimum version.
+- The pinger needs a yamn with `--stdout`. At startup go-echolot runs a self-test: it encodes to a throwaway key and checks for exactly one mbox entry with `-----BEGIN REMAILER MESSAGE-----`. A failure is logged and makes the check `yamn_selftest` crit (§10.2); go-echolot runs on.
 
 ### 3.4 Recommendation
 
