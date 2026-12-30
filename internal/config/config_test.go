@@ -245,8 +245,18 @@ func TestExampleUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := mustParse(t, string(data)); bytes.Contains(unit, []byte("\nNoNewPrivileges=yes\n")) && c.Mail.Method != MethodSMTP {
+	c := mustParse(t, string(data))
+	if bytes.Contains(unit, []byte("\nNoNewPrivileges=yes\n")) && c.Mail.Method != MethodSMTP {
 		t.Errorf("mail.method = %s", c.Mail.Method)
+	}
+	// systemd doesn't start a service with a path here that doesn't exist,
+	// unless it begins with "-".
+	_, paths, _ := bytes.Cut(unit, []byte("\nReadWritePaths="))
+	paths, _, _ = bytes.Cut(paths, []byte("\n"))
+	for _, p := range strings.Fields(string(paths)) {
+		if p != c.Paths.StateDir && p[0] != '-' {
+			t.Errorf("ReadWritePaths needs %s, which the config doesn't use", p)
+		}
 	}
 }
 

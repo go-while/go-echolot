@@ -1092,7 +1092,7 @@ RestartSec=30
 WatchdogSec=10min
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/go-echolot /var/www/pinger/yamn
+ReadWritePaths=/var/lib/go-echolot -/var/www/pinger/yamn
 PrivateTmp=yes
 
 [Install]

@@ -20,7 +20,7 @@ WatchdogSec=10min
 # mail.method = smtp and smtp_relay = localhost, as in config.ini.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/go-echolot /var/www/pinger/yamn
+ReadWritePaths=/var/lib/go-echolot -/var/www/pinger/yamn
 PrivateTmp=yes
 
 [Install]
