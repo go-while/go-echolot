@@ -118,7 +118,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 		return fresh
 	}
 	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
-	keyWhy := rotationProblem(cur, pk, r.now, r.cfg.RotationWindow)
+	keyWhy := rotationProblem(cur, pk.Created, r.now, r.cfg.RotationWindow)
 	if !r.room() {
 		r.noRoom++
 		return false // it may be a replay: the key isn't there to tell
@@ -345,14 +345,14 @@ func rotationBase(rem *store.Remailer, now time.Time, requireProof bool) *store.
 	return Current(rem, now)
 }
 
-// rotationProblem returns why a new key with these dates isn't a normal
+// rotationProblem returns why a new key with this created date isn't a normal
 // rotation (§9.2), or "".  cur is rotationBase(rem, now, requireProof).
-func rotationProblem(cur *store.Key, pk replies.ParsedKey, now time.Time, window time.Duration) string {
+func rotationProblem(cur *store.Key, created civil.Date, now time.Time, window time.Duration) string {
 	if cur == nil {
 		return ""
 	}
-	if pk.Created.Before(cur.Created) {
-		return fmt.Sprintf("created %s before the current key %s (%s)", pk.Created, cur.KeyID, cur.Created)
+	if created.Before(cur.Created) {
+		return fmt.Sprintf("created %s before the current key %s (%s)", created, cur.KeyID, cur.Created)
 	}
 	if left := cur.Expires.End().Sub(now); left > window {
 		return fmt.Sprintf("current key %s is valid for another %s", cur.KeyID, left.Round(time.Minute))

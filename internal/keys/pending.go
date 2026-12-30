@@ -48,7 +48,8 @@ func removePending(st *store.State, i int) store.PendingChange {
 // ResolvePending applies the pending key changes whose quarantine is over
 // (§9.2): cfg.Quarantine has passed since Since, or since the old key was
 // last seen if that is later, and the new key was seen in at least
-// cfg.MinSightings replies, the last one after the old key.  Nick changes
+// cfg.MinSightings replies, the last one after the old key.  It is over at
+// once when nothing makes the new key unexpected any more.  Nick changes
 // wait for the operator.  Changes made stale by another change are dropped.
 func ResolvePending(st *store.State, now time.Time, cfg config.Keys) []Result {
 	var res []Result
@@ -100,6 +101,9 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 	k := rem.Keys[pc.New]
 	if k == nil || k.State == store.KeyStateRejected {
 		return Dropped, "key is gone or rejected"
+	}
+	if rotationProblem(rotationBase(rem, now, cfg.RequireProof), k.Created, now, cfg.RotationWindow) == "" {
+		return Applied, "" // it would be accepted if it was listed now
 	}
 	since := pc.Since
 	if old := rem.Keys[pc.Old]; old != nil {
