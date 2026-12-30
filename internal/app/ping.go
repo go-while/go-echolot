@@ -177,7 +177,7 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 	// The proof is applied whether or not the done is new: after a crash
 	// between the two writes, the mail comes again and must still prove
 	// the key.  SetProven keeps the first time.
-	var proven, changed bool
+	var proven, changed, back bool
 	err = d.st.Update(func(st *store.State) error {
 		if r := st.Remailers[p.Addr]; r != nil {
 			if k := r.Keys[p.KeyID]; k != nil {
@@ -188,6 +188,9 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 				}
 				proven = keys.SetProven(k, received)
 				changed = keys.Publishable(r, now, d.cfg.Keys.RequireProof) != chosen
+				if now.Sub(p.Sent) <= keys.AnswerMaxAge {
+					back = keys.RestoreTTL(r) // it is alive, whatever became of our requests
+				}
 			}
 		}
 		return nil
@@ -203,6 +206,9 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 		}); err != nil {
 			d.log.Error("fromline not saved", "remailer", p.Addr, "err", err)
 		}
+	}
+	if back {
+		d.log.Info("remailer active again: a ping to it came back", "remailer", p.Addr)
 	}
 	if proven {
 		d.log.Info("key proven: a ping to it came back", "remailer", p.Addr, "keyid", p.KeyID)

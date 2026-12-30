@@ -362,7 +362,7 @@ func TestExpire(t *testing.T) {
 	for _, k := range keys {
 		rem.Keys[k.id] = key("yamn yamn@mixmin.net "+k.id+" 4:0.2.7 E 2026-09-20 "+k.expires, now.Add(-k.seen), store.KeyStateActive)
 	}
-	SetProven(rem.Keys["10000000000000000000000000000000"], now)
+	SetProven(rem.Keys["10000000000000000000000000000000"], now.Add(-6*day))
 	rem.Conf = &store.Conf{Nick: "yamn", LastUpdate: now.Add(-6 * day)}
 	st.Remailers["yamn@virebent.art"].Conf = &store.Conf{Nick: "victor", LastUpdate: now.Add(-6 * day), DontExpire: true}
 	st.Remailers["yamn4@mixmin.net"].Conf = &store.Conf{Nick: "yamn4", LastUpdate: now.Add(-4 * day)}

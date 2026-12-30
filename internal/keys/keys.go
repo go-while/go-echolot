@@ -11,7 +11,8 @@
 //     the state at once, as Echolot's decrease_ttl does;
 //   - Expire, the daily job, does the same transitions again for state
 //     that was changed by hand;
-//   - ApplyKeyReply and ApplyConfReply call RestoreTTL on a live reply.
+//   - ApplyKeyReply and ApplyConfReply call RestoreTTL on a live reply, the
+//     daemon also when a ping comes back.
 package keys
 
 import (
