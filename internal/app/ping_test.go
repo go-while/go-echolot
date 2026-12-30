@@ -242,6 +242,39 @@ func TestSilentKeyNotPublished(t *testing.T) {
 	check("it answers again", next)
 }
 
+// TestSilentKey: whoever saw a request can list a key that the remailer has
+// lost, but not answer a ping to it.  So that doesn't hold back the new key
+// once this is proven.  An old key that still answers does.
+func TestSilentKey(t *testing.T) {
+	const addr = "yamn@virebent.art"
+	for name, answers := range map[string]bool{"lost": false, "still there": true} {
+		t.Run(name, func(t *testing.T) {
+			h, old, next := pingHarness(t)
+			h.st.Update(func(st *store.State) error {
+				k := st.Remailers[addr].Keys[next]
+				k.Sightings, k.LastSeen = 2, h.clock.Now().Add(time.Minute)
+				st.Pending = []store.PendingChange{{Address: addr, Kind: store.PendingKeyChange, Old: old, New: next, Since: h.clock.Now()}}
+				return nil
+			})
+			h.receive(h.ping(addr, old))
+			h.receive(h.ping(addr, next))
+			h.clock.Advance(23 * time.Hour)
+			if answers {
+				h.receive(h.ping(addr, old))
+			}
+			to, _ := h.d.minter.Address(token.Token{Kind: token.KindKey, ID: 1, Time: h.clock.Now()})
+			h.receive("To: " + to + "\n\n" + liveKey(t, "victor")) // lists the old key
+			h.clock.Advance(time.Hour)
+			h.d.BuildKeys(h.clock.Now())
+			h.st.View(func(st *store.State) {
+				if k := st.Remailers[addr].Keys[next]; (k.State == store.KeyStateQuarantined) != answers {
+					t.Errorf("the new key is %s\n%s", k.State, h.log)
+				}
+			})
+		})
+	}
+}
+
 // TestFromlines: a ping that comes back records the exit's From header
 // and whether it added text above or below (E:Pinger.pm:150-205).
 func TestFromlines(t *testing.T) {

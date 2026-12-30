@@ -47,7 +47,8 @@ func removePending(st *store.State, i int) store.PendingChange {
 
 // ResolvePending applies the pending key changes whose quarantine is over
 // (§9.2): cfg.Quarantine has passed since Since, or since the old key was
-// last seen if that is later, and the new key was seen in at least
+// last seen (and, once the new one is proven, also answered a ping) if that
+// is later, and the new key was seen in at least
 // cfg.MinSightings replies, the last one after the old key.  It is over at
 // once when nothing makes the new key unexpected any more.  Nick changes
 // wait for the operator.  Changes made stale by another change are dropped.
@@ -107,12 +108,17 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 	}
 	since := pc.Since
 	if old := rem.Keys[pc.Old]; old != nil {
-		if !k.LastSeen.After(old.LastSeen) {
+		alive := old.LastSeen
+		if Proven(k) && old.AnsweredAt.Before(alive) {
+			// Whoever saw a request can list the old key, but not answer pings to it.
+			alive = old.AnsweredAt
+		}
+		if !k.LastSeen.After(alive) {
 			return Waiting, fmt.Sprintf("old key %s seen again", pc.Old)
 		}
-		if old.LastSeen.After(since) {
+		if alive.After(since) {
 			// Not the end of the change: whoever saw a request can list the old key.
-			since = old.LastSeen
+			since = alive
 		}
 	}
 	switch {
