@@ -88,7 +88,7 @@ func cmdCheck(args []string, stdout, stderr io.Writer) error {
 		summary = strings.Join(bad, "; ")
 	}
 	fmt.Fprintf(stdout, "GO-ECHOLOT %s - %s\n", nagiosNames[r.State], nagiosText(summary))
-	stdout.Write(r.Text())
+	io.WriteString(stdout, strings.ReplaceAll(string(r.Text()), "|", "/")) // as in the first line
 	if r.State != health.OK {
 		return exitCode(r.State)
 	}

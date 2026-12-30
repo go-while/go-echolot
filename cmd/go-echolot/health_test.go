@@ -45,6 +45,11 @@ func TestCheck(t *testing.T) {
 	if code != 1 || !strings.HasPrefix(out, "GO-ECHOLOT WARNING - pending: 1 changes; bounces: for a@b\n") {
 		t.Errorf("warn: %d %q", code, out)
 	}
+	// Nagios reads performance data after a "|" in any line.
+	write(t0.Add(-time.Minute), ok, health.Check{Name: "peer_x", State: health.Warn, Detail: `no time in "a|b=1"`})
+	if code, out, _ = runCmd("check", "--config", cfg); code != 1 || strings.Contains(out, "|") || strings.Count(out, `no time in "a/b=1"`) != 2 {
+		t.Errorf("pipe: %d %q", code, out)
+	}
 	write(t0.Add(-time.Minute), ok, health.Check{Name: "keys", State: health.Crit, Detail: "no keys published"})
 	if code, out, _ = runCmd("check", "--config", cfg); code != 2 || !strings.HasPrefix(out, "GO-ECHOLOT CRITICAL - keys: no keys published\n") {
 		t.Errorf("crit: %d %q", code, out)
