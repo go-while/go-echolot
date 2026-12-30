@@ -810,7 +810,7 @@ How each improvement changes the output compared with Echolot:
 **States** (`E:Storage/File.pm:1152-1222`):
 - `active` → `ttl timeout` when `TTL ≤ 0` (5 conf requests with no valid conf/key reply and no returned ping since, about 5 d; those sent once a silence of all remailers is recognized, §4.2, don't count);
 - `ttl timeout` → `dead` after 8 weekly resurrection checks fail;
-- any valid reply, and a ping that comes back within 5 d → `active` (not from `disabled`): somebody who uses up the remailer's replies (§9.4) must not get it out of the lists while its key answers. A `dead` remailer is no longer asked or pinged on schedule: `enable` makes it active again, or its answer to a `getkeyconf <addr>`.
+- any valid reply, and a ping that comes back within 5 d, the newest one so far and not one that comes again → `active` (not from `disabled`): somebody who uses up the remailer's replies (§9.4) must not get it out of the lists while its key answers. A `dead` remailer is no longer asked or pinged on schedule: `enable` makes it active again, or its answer to a `getkeyconf <addr>`.
 
 Unlike Echolot, `pingit` pings are also suspended in `dead`. In `ttl timeout` pinging continues, because the stats should show the outage.
 
@@ -827,7 +827,7 @@ Unlike Echolot, `pingit` pings are also suspended in `dead`. In `ttl timeout` pi
 The checks in §6.4, plus:
 - the reply must come back on a token minted for *that remailer's ID* and kind `key`;
 - the token's age must be ≤ 7 d;
-- the token time must be newer than the stored `LastSeen` for this keyid (no replays of old replies). For a keyid that isn't stored it must not be older than the `LastSeen` of the newest proven key: it could count as the older one (§8.4, `FirstSeen`). If the remailer's own reply was only late, a reply to a newer request lists the key too. An expired key that was never proven counts as a new one.
+- the token time must be newer than the stored `LastSeen` for this keyid (no replays of old replies). For a keyid that isn't stored it must not be older than the `LastSeen` of the newest proven key: it could count as the older one (§8.4, `FirstSeen`). If the remailer's own reply was only late, a reply to a newer request lists the key too. An expired key that was never proven counts as a new one, on a newer token.
 
 Rejections are logged with a reason and kept in the thesaurus.
 

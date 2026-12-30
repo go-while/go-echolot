@@ -102,8 +102,8 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	if pk.Nick == rem.Nick {
 		r.pin(pk.Nick) // it still calls itself that, whatever becomes of the key
 	}
-	// An expired key that was never proven counts as a new one.
-	if k := rem.Keys[pk.KeyID]; k != nil && (k.State == store.KeyStateRejected || Proven(k) || Valid(k, r.now)) {
+	// An expired key that was never proven counts as a new one, on a newer token.
+	if k := rem.Keys[pk.KeyID]; k != nil && (k.State == store.KeyStateRejected || Proven(k) || Valid(k, r.now) || !r.tok.After(k.LastSeen)) {
 		return r.knownKey(k, pk)
 	}
 

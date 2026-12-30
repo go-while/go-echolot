@@ -678,6 +678,9 @@ func TestExpiredKeyListedAgain(t *testing.T) {
 	rem := st.Remailers["yamn@mixmin.net"]
 	apply(st, rem.Address, now, strings.Replace(yamnNext, "2026-11-05", "2026-10-23", 1))
 	at := now.Add(36 * time.Hour)
+	if applyAt(st, rem.Address, now, at, yamnNext); rem.Keys[pk(yamnNext).KeyID].Expires != date("2026-10-23") {
+		t.Errorf("on the same token: %+v", rem.Keys[pk(yamnNext).KeyID])
+	}
 	if applyAt(st, rem.Address, at, at, yamnNext); rem.Keys[pk(yamnNext).KeyID].Expires != date("2026-11-05") {
 		t.Errorf("%+v", rem.Keys[pk(yamnNext).KeyID])
 	}
