@@ -190,6 +190,28 @@ func TestParseKeyRejects(t *testing.T) {
 	}
 }
 
+// TestParseKeyLowOrder: the public keys with which the shared secret is always
+// zero, one of them also with the top bit set, each with a correct keyid.
+func TestParseKeyLowOrder(t *testing.T) {
+	ff := strings.Repeat("ff", 30)
+	for _, pk := range []string{
+		strings.Repeat("00", 32),
+		"01" + strings.Repeat("00", 31),
+		"e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+		"5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+		"ec" + ff + "7f", "ed" + ff + "7f", "ee" + ff + "7f",
+		strings.Repeat("00", 31) + "80", // the top bit doesn't count
+	} {
+		b, _ := hex.DecodeString(pk)
+		sum := blake2s.Sum128(b)
+		id := hex.EncodeToString(sum[:])
+		r := ParseKey([]byte(entry(strings.Replace(victorHeader, victorKeyID, id, 1), id, pk)))
+		if len(r.Keys) != 0 || !strings.Contains(errorStrings(r.Errors), "low-order point") {
+			t.Errorf("%s: %d keys, %s", pk, len(r.Keys), errorStrings(r.Errors))
+		}
+	}
+}
+
 func TestParseKeyAccepts(t *testing.T) {
 	h, id, pk := victorHeader, victorKeyID, victorPK
 	addr52 := strings.Repeat("a", 52-len("@virebent.art")) + "@virebent.art"
