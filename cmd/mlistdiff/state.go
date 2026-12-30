@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/go-while/go-echolot/internal/fileutil"
 )
 
 // keep is how long a key nobody lists any more stays in the state file.
@@ -80,11 +82,7 @@ func rotations(w io.Writer, path string, ours, theirs *side, now time.Time) erro
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(out, '\n'), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fileutil.WriteAtomic(path, append(out, '\n'), 0o644); err != nil {
 		return err
 	}
 
