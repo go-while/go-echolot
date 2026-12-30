@@ -121,9 +121,10 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 			since = alive
 		}
 	}
+	left := cfg.Quarantine - age(rem, since, now) // in a pause the old key can't answer
 	switch {
-	case now.Sub(since) < cfg.Quarantine:
-		return Waiting, fmt.Sprintf("in quarantine until %s", since.Add(cfg.Quarantine).Format(time.RFC3339))
+	case left > 0:
+		return Waiting, fmt.Sprintf("in quarantine until %s", now.Add(left).Format(time.RFC3339))
 	case k.Sightings < cfg.MinSightings:
 		return Waiting, fmt.Sprintf("%d of %d sightings", k.Sightings, cfg.MinSightings)
 	}

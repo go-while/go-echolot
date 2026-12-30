@@ -50,6 +50,12 @@ func TestResolvePendingKey(t *testing.T) {
 	if victor(st).State != store.KeyStateQuarantined || len(st.Pending) != 1 {
 		t.Error("applied")
 	}
+	pauses := &st.Remailers["yamn@virebent.art"].Pauses
+	pauses.Add(now.Add(4*time.Hour), now.Add(24*time.Hour)) // the old key couldn't answer in it
+	if res := ResolvePending(st, now.Add(26*time.Hour), cfg); !hasResult(res, victorNextID, Waiting, "in quarantine until 2026-10-24T10:00:00Z") {
+		t.Errorf("the pause counted: %v", res)
+	}
+	*pauses = nil
 	if res := ResolvePending(st, now.Add(26*time.Hour), cfg); !hasResult(res, victorNextID, Applied, "is active") {
 		t.Errorf("one reply with the old key held the change back: %v", res)
 	}
