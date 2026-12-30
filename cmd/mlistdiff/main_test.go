@@ -249,6 +249,8 @@ func TestInventedKeys(t *testing.T) {
 // "theirs first by 1h0m0s"; keys both listed in the same run aren't.
 func TestRotations(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state.json")
+	other := filepath.Join(t.TempDir(), "other")
+	os.Symlink(other, state+".tmp") // put there by somebody else
 	old, oldID := key("alpha", 1)
 	rot, rotID := key("alpha", 4)
 	t0 := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
@@ -276,5 +278,8 @@ func TestRotations(t *testing.T) {
 	b, _ := os.ReadFile(state)
 	if strings.Contains(string(b), oldID) {
 		t.Errorf("old key still in the state:\n%s", b)
+	}
+	if _, err := os.Stat(other); err == nil {
+		t.Error("wrote through a link next to the state file")
 	}
 }
