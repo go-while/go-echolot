@@ -211,24 +211,37 @@ var kindOrder = map[string]int{store.PendingNickChange: 0, store.PendingKeyChang
 func matching(st *store.State, rem *store.Remailer, what string) []int {
 	var idx []int
 	for i, pc := range st.Pending {
-		if pc.Address == rem.Address && (what == "" || what == pc.Kind || what == pc.New) {
+		if pc.Address == rem.Address && (what == "" || what == pc.Kind || names(rem, pc, what)) {
 			idx = append(idx, i)
 		}
 	}
 	return idx
 }
 
+// names reports whether what is pc's new keyid or nick.  Whoever answers a
+// request chooses the nick, so one that reads "key", "nick" or as the keyid
+// of a key of rem can't be named.
+func names(rem *store.Remailer, pc store.PendingChange, what string) bool {
+	_, kind := kindOrder[what]
+	return what == pc.New && (pc.Kind == store.PendingKeyChange || !kind && rem.Keys[what] == nil)
+}
+
 // Approve applies the pending changes of address that what names ("" for
-// all, a kind, or the new keyid or nick) at once, also rejected
-// ones (the CLI's approve).  With no pending change, a keyid of a
-// quarantined or rejected key makes that key active.  A nick pinned to
-// another remailer can't be approved; nothing is changed then.
+// all, a kind, or the new keyid or nick) at once (the CLI's approve).  One
+// the operator rejected, or whose key was rejected, must be named by its
+// keyid or nick.  With no pending change, a keyid of a quarantined or
+// rejected key makes that key active.  A nick pinned to another remailer
+// can't be approved; nothing is changed then.
 func Approve(st *store.State, address, what string, now time.Time) ([]Result, error) {
 	rem := findRemailer(st, address)
 	if rem == nil {
 		return nil, fmt.Errorf("unknown remailer %s", address)
 	}
-	idx := matching(st, rem, what)
+	idx := slices.DeleteFunc(matching(st, rem, what), func(i int) bool {
+		pc := st.Pending[i]
+		k := rem.Keys[pc.New]
+		return !names(rem, pc, what) && (pc.Rejected || pc.Kind == store.PendingKeyChange && k != nil && k.State == store.KeyStateRejected)
+	})
 	if len(idx) == 0 {
 		k := rem.Keys[what]
 		if k == nil || k.State == store.KeyStateActive {
