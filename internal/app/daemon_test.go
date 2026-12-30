@@ -32,11 +32,15 @@ type fakeMailer struct {
 	mu    sync.Mutex
 	sent  []mailout.Mail
 	fail  error
-	block bool // wait for the context, like a tarpit
+	block bool   // wait for the context, like a tarpit
+	stop  func() // called when a send starts to wait
 }
 
 func (f *fakeMailer) Send(ctx context.Context, m mailout.Mail) error {
 	if f.block {
+		if f.stop != nil {
+			f.stop()
+		}
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -494,6 +498,56 @@ func TestSystemdNotify(t *testing.T) {
 	n, _ = conn.Read(buf)
 	if string(buf[:n]) != "STOPPING=1" {
 		t.Errorf("last message %q", buf[:n])
+	}
+}
+
+// TestCommandBatch: with a relay that doesn't answer, the watchdog is fed
+// after each queued command, and those not started when the daemon stops
+// stay queued.
+func TestCommandBatch(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "notify")
+	conn, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: sock, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	t.Setenv("NOTIFY_SOCKET", sock)
+	h := newHarness(t, false)
+	h.command("add", "yamn@virebent.art")
+	h.mailer.block = true
+	h.d.tickBudget = 50 * time.Millisecond
+	queue := func() {
+		for range 3 {
+			if err := Spool(h.cfg.Paths.StateDir, Command{Verb: "getkeyconf"}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	queue()
+	h.d.Commands(context.Background(), h.clock.Now())
+	fed := 0
+	buf := make([]byte, 256)
+	conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			break
+		}
+		if string(buf[:n]) == "WATCHDOG=1" {
+			fed++
+		}
+	}
+	if fed != 3 {
+		t.Errorf("watchdog fed %d times in 3 commands", fed)
+	}
+
+	queue()
+	h.d.tickBudget = time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	h.mailer.stop = cancel // SIGTERM during the first command
+	h.d.Commands(ctx, h.clock.Now())
+	if cmds, errs := ReadSpool(h.cfg.Paths.StateDir); len(cmds) != 2 || len(errs) != 0 {
+		t.Errorf("queued after the stop: %d commands, want 2 (%v)", len(cmds), errs)
 	}
 }
 

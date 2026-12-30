@@ -1091,7 +1091,7 @@ PrivateTmp=yes
 WantedBy=multi-user.target
 ```
 
-`sd_notify` is a ~30-line `$NOTIFY_SOCKET` writer, with no dependency. `WATCHDOG=1` is sent only when a scheduler tick has completed.
+`sd_notify` is a ~30-line `$NOTIFY_SOCKET` writer, with no dependency. `WATCHDOG=1` is sent only when a periodic job or a queued command has completed.
 
 ### 10.2 Health and staleness self-monitoring
 
