@@ -1,7 +1,6 @@
 package mailin
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,35 +73,27 @@ func TestDeliverOriginalTo(t *testing.T) {
 		name, in string
 		env      map[string]string
 		want     string
-		err      error
 	}{
 		{"kept", "x-original-to:  A@B.example\nTo: z\n\nb\n",
 			map[string]string{"ORIGINAL_RECIPIENT": "a@b.example"},
-			"x-original-to:  A@B.example\nTo: z\n\nb\n", nil},
+			"x-original-to:  A@B.example\nTo: z\n\nb\n"},
 		{"sender's own does not hide ours", "X-Original-To: forged@example\nTo: z\n\nb\n",
 			map[string]string{"ORIGINAL_RECIPIENT": "a@b.example"},
-			"X-Original-To: a@b.example\nX-Original-To: forged@example\nTo: z\n\nb\n", nil},
+			"X-Original-To: a@b.example\nX-Original-To: forged@example\nTo: z\n\nb\n"},
 		{"recipient fallback", "To: z\n\nb\n", map[string]string{"RECIPIENT": "r@b.example"},
-			"X-Original-To: r@b.example\nTo: z\n\nb\n", nil},
+			"X-Original-To: r@b.example\nTo: z\n\nb\n"},
 		{"crlf", "To: z\r\n\r\nb\r\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b.example"},
-			"X-Original-To: a@b.example\r\nTo: z\r\n\r\nb\r\n", nil},
-		{"none", "To: z\n\nb\n", nil, "To: z\n\nb\n", nil},
-		{"lf injection", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\nBcc: victim@example"}, "", ErrBadRecipient},
-		{"cr injection", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\rFrom: x"}, "", ErrBadRecipient},
-		{"nul", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\x00"}, "", ErrBadRecipient},
-		{"too long", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": strings.Repeat("a", 1000) + "@b"}, "", ErrBadRecipient},
+			"X-Original-To: a@b.example\r\nTo: z\r\n\r\nb\r\n"},
+		{"none", "To: z\n\nb\n", nil, "To: z\n\nb\n"},
+		{"lf injection", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\nBcc: victim@example"}, "To: z\n\nb\n"},
+		{"cr injection", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\rFrom: x"}, "To: z\n\nb\n"},
+		{"nul", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": "a@b\x00"}, "To: z\n\nb\n"},
+		{"too long", "To: z\n\nb\n", map[string]string{"ORIGINAL_RECIPIENT": strings.Repeat("a", 1000) + "@b"}, "To: z\n\nb\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			maildir := t.TempDir()
-			p, err := Deliver(maildir, strings.NewReader(tc.in), envOf(tc.env), t0)
-			if !errors.Is(err, tc.err) {
-				t.Fatalf("err %v, want %v", err, tc.err)
-			}
+			p, err := Deliver(t.TempDir(), strings.NewReader(tc.in), envOf(tc.env), t0)
 			if err != nil {
-				if n := listDir(t, maildir); len(n) != 0 {
-					t.Errorf("maildir has %v after an error", n)
-				}
-				return
+				t.Fatal(err)
 			}
 			got, _ := os.ReadFile(p)
 			if string(got) != tc.want {
@@ -112,22 +103,32 @@ func TestDeliverOriginalTo(t *testing.T) {
 	}
 }
 
+// TestDeliverOversize: a mail over MaxSize is no error, which would make the
+// MTA bounce it to whoever its sender names.  It stays too large, also
+// without its "From " line and though the rest isn't kept.
 func TestDeliverOversize(t *testing.T) {
-	maildir := t.TempDir()
-	big := strings.Repeat("x", MaxSize+1)
-	if _, err := Deliver(maildir, strings.NewReader(big), nil, t0); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("err %v", err)
-	}
-	// Exactly MaxSize fits, but not with the header added.
+	to := envOf(map[string]string{"ORIGINAL_RECIPIENT": "a@b"})
 	exact := "To: z\n\n" + strings.Repeat("x", MaxSize-7)
-	if _, err := Deliver(maildir, strings.NewReader(exact), envOf(map[string]string{"ORIGINAL_RECIPIENT": "a@b"}), t0); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("with header: err %v", err)
-	}
-	if n := listDir(t, maildir); len(n) != 0 {
-		t.Errorf("maildir has %v", n)
-	}
-	if _, err := Deliver(maildir, strings.NewReader(exact), nil, t0); err != nil {
-		t.Errorf("exact size: %v", err)
+	for _, tc := range []struct {
+		name, mail string
+		env        func(string) string
+		oversized  bool
+	}{
+		{"exactly MaxSize", exact, nil, false},
+		{"too large with the header added", exact, to, true},
+		{"far too large", "From x\n" + exact + exact, to, true},
+		{"too large, with a From line", "From x\n" + exact, nil, true},
+	} {
+		in := strings.NewReader(tc.mail)
+		p, err := Deliver(t.TempDir(), in, tc.env, t0)
+		if err != nil || in.Len() != 0 {
+			t.Errorf("%s: %v, %d bytes not read", tc.name, err, in.Len())
+			continue
+		}
+		fi, err := os.Stat(p)
+		if err != nil || (fi.Size() > MaxSize) != tc.oversized || fi.Size() > MaxSize+1000 {
+			t.Errorf("%s: %d bytes, %v", tc.name, fi.Size(), err)
+		}
 	}
 }
 
