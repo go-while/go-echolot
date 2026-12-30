@@ -174,16 +174,17 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 // can't keep out the remailer's next key for longer than until the reply to
 // a newer request.  The key that was current before this reply stays, and the
 // old keys of pending key changes: resolve looks at when they were last seen.
-// Proven keys older than the newest one don't count: they are kept only so
-// that they aren't taken for new ones, and somebody who lists them with new
-// dates mustn't keep out the next key.  With MaxOldKeys of them, the oldest goes
-// that isn't r.base or the old key of a pending change.
+// Proven keys older than the newest active one, or silent for a day and not that
+// one, don't count: a forgotten key could be taken for a new one, but somebody
+// who lists them with new dates, or got own keys proven, mustn't keep out the
+// next key.  With MaxOldKeys of them, the oldest goes that isn't r.base or the
+// old key of a pending change.
 func (r *reply) room() bool {
 	n, old := 0, 0
 	var out, oldest *store.Key // the ones to go
 	newest := newestProven(r.rem)
 	for _, k := range r.rem.Keys {
-		if k.State != store.KeyStateRejected && Proven(k) && older(k, newest) {
+		if k.State != store.KeyStateRejected && Proven(k) && (older(k, newest) || silent(r.rem, k, newest, r.now)) {
 			old++
 			if k != r.base && !r.replacing(k) && (oldest == nil || keyBefore(oldest, k) < 0) {
 				oldest = k

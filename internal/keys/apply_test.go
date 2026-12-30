@@ -2,6 +2,7 @@ package keys
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -761,6 +762,35 @@ func TestKeysBoundedReplacing(t *testing.T) {
 	apply(st, rem.Address, now.Add(-time.Hour), keyLines(rem.Address, "2026-10-17", 1, 50)...)
 	if rem.Keys[old.KeyID] != old || len(rem.Keys) != MaxKeys {
 		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysBoundedSilent: keys that somebody got proven while they read the mail
+// don't keep out the remailer's next key once they are silent for a day.
+func TestKeysBoundedSilent(t *testing.T) {
+	for silent, want := range map[time.Duration]bool{time.Hour: false, 25 * time.Hour: true} {
+		st := pinned(now.Add(-30 * time.Hour))
+		rem := st.Remailers["yamn@mixmin.net"]
+		SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+		for i, l := range keyLines(rem.Address, "2026-10-21", 1, MaxKeys) {
+			k := key(l, now.Add(-28*time.Hour), store.KeyStateQuarantined)
+			if i == 0 { // the first one as a normal rotation, on an older request
+				k = key(l, now.Add(-29*time.Hour), store.KeyStateActive)
+			}
+			SetProven(k, now.Add(-silent))
+			rem.Keys[k.KeyID] = k
+		}
+		if res := apply(st, rem.Address, now, yamnNext); (rem.Keys[pk(yamnNext).KeyID] != nil) != want {
+			t.Errorf("silent for %v: %v", silent, res)
+		}
+		for _, l := range keyLines(rem.Address, "2026-10-21", 100, 2*MaxKeys) {
+			k := key(l, now.Add(-28*time.Hour), store.KeyStateQuarantined)
+			SetProven(k, now.Add(-25*time.Hour))
+			rem.Keys[k.KeyID] = k
+		}
+		if ks := Pingable(rem, now, cfg.Retention); len(ks) != 2*MaxKeys || !slices.Contains(ks, rem.Keys[pk(yamnLine).KeyID]) {
+			t.Errorf("silent for %v: the current key isn't pinged: %v", silent, ks)
+		}
 	}
 }
 
