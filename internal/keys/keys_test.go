@@ -320,8 +320,11 @@ func TestNotARemailer(t *testing.T) {
 	if why := NotARemailer(rem, now, now); !strings.Contains(why, "proven") || !rem.PingIt || !rem.Fetch || rem.Status != store.StatusActive {
 		t.Errorf("proven: %q %+v", why, rem)
 	}
-	// the proven key has expired
-	if why := NotARemailer(rem, now.Add(48*time.Hour), now.Add(48*time.Hour)); why != "" || rem.PingIt {
+	// the proven key has expired, maybe by a forged date: not while it answers
+	if why := NotARemailer(rem, now.Add(48*time.Hour), now.Add(48*time.Hour)); !strings.Contains(why, "answers pings") || !rem.PingIt {
+		t.Errorf("expired, but answers: %q %+v", why, rem)
+	}
+	if why := NotARemailer(rem, now.Add(121*time.Hour), now.Add(121*time.Hour)); why != "" || rem.PingIt {
 		t.Errorf("expired: %q %+v", why, rem)
 	}
 

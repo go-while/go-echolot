@@ -293,6 +293,8 @@ func NotARemailer(rem *store.Remailer, tok, now time.Time) string {
 		switch {
 		case k.State != store.KeyStateRejected && Proven(k) && Valid(k, now):
 			return "key " + k.KeyID + " is proven"
+		case k.State != store.KeyStateRejected && age(rem, k.AnsweredAt, now) <= AnswerMaxAge: // its end may be forged
+			return "key " + k.KeyID + " answers pings"
 		case !tok.After(k.LastSeen):
 			return "older than its last key reply"
 		}

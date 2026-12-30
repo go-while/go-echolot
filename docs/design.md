@@ -613,7 +613,7 @@ The reply may contain 0..n summary lines and blocks; they are paired in order by
 
 Caps that matter: `middle`, and `v2`. Everything else goes into the options string as in §7.3.
 
-**"not a remailer":** `^\s*not\s+a\s+remailer\b` at the very start of the body (`E:Conf.pm:47-54`). go-echolot sets `PingIt=Fetch=false` and status `disabled: not a remailer`, and logs a warning. Echolot did this silently (`E:Storage/File.pm:1233-1250`). The reply is ignored, with a warning, for a remailer with a proven key that hasn't expired and wasn't rejected, and when its token isn't newer than the remailer's stored conf (`LastUpdate`) and keys (`LastSeen`): a token can be used by anyone who saw it for 7 days. A remailer that really stops loses its pings and drops out anyway.
+**"not a remailer":** `^\s*not\s+a\s+remailer\b` at the very start of the body (`E:Conf.pm:47-54`). go-echolot sets `PingIt=Fetch=false` and status `disabled: not a remailer`, and logs a warning. Echolot did this silently (`E:Storage/File.pm:1233-1250`). The reply is ignored, with a warning, for a remailer with a proven key that wasn't rejected and hasn't expired, or that answered a ping sent in the last 5 days (without pauses; whoever saw two requests can end a key, §9.2), and when its token isn't newer than the remailer's stored conf (`LastUpdate`) and keys (`LastSeen`): a token can be used by anyone who saw it for 7 days. A remailer that really stops loses its pings and drops out anyway.
 
 ---
 
