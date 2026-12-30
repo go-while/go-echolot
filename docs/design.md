@@ -600,6 +600,7 @@ Both are plain text with no MIME (`Y:quickmail/quickmail.go:44-87`). Before pars
 A key is accepted only if all of these hold:
 - the block keyid equals the summary keyid;
 - BLAKE2s-128(pk) equals the keyid (`Y:keymgr/public.go:430-440, 461-469`);
+- pk isn't one of the X25519 low-order points, with which everybody gets the same shared secret;
 - `created ≤ today(UTC)` and `expires ≥ today` (Echolot's rules, `E:Conf.pm:339-346`), plus `expires > created` and `expires − created ≤ 400 d`;
 - the summary address equals the remailer's address. The domain is compared case-insensitively; Echolot compared exactly (`E:Conf.pm:348`).
 

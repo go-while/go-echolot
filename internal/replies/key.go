@@ -1,6 +1,7 @@
 package replies
 
 import (
+	"crypto/ecdh"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -12,6 +13,19 @@ const (
 	beginLine = "-----Begin Mix Key-----"
 	endLine   = "-----End Mix Key-----"
 )
+
+// lowOrder reports whether pk is an X25519 key with which everybody gets the
+// same shared secret, zero: mail encrypted to it is open to all.
+func lowOrder(pk []byte) bool {
+	pub, err := ecdh.X25519().NewPublicKey(pk)
+	if err != nil {
+		return true
+	}
+	_, err = anyKey.ECDH(pub) // fails for these keys, whatever the private key
+	return err != nil
+}
+
+var anyKey, _ = ecdh.X25519().NewPrivateKey(make([]byte, 32))
 
 // ParseKey returns every key block in body: a key reply or a whole
 // pubring.mix.  It follows yamn's readPubring (Y:keymgr/public.go): a
@@ -85,6 +99,11 @@ func ParseKey(body []byte) *KeyReply {
 			sum := blake2s.Sum128(pk)
 			if hex.EncodeToString(sum[:]) != cur.KeyID {
 				fail("%s: keyid %s is not BLAKE2s of the public key", cur.Nick, cur.KeyID)
+				phase = 0
+				continue
+			}
+			if lowOrder(pk) {
+				fail("%s: public key %x is a low-order point", cur.Nick, pk)
 				phase = 0
 				continue
 			}
