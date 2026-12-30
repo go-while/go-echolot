@@ -502,6 +502,68 @@ func TestSystemdNotify(t *testing.T) {
 	}
 }
 
+// TestExtraConfOnce: the extra conf request goes out once a day at most, also
+// when it fails and when every reply has other options again.
+func TestExtraConfOnce(t *testing.T) {
+	const addr = "yamn4@mixmin.net"
+	for _, tc := range []struct {
+		name  string
+		fail  error // of the first one
+		again bool  // every reply has other options again
+		more  int   // extra requests on the rest of the day
+	}{
+		{"fails for the moment", errors.New("450 later"), false, 0},
+		{"not tried, mail.max_per_hour is reached", mailout.ErrRateLimited, false, 1},
+		{"other options in every reply", nil, true, 0},
+	} {
+		h := newHarness(t, false)
+		h.command("add", addr, "yamn4")
+		other := func() {
+			h.st.Update(func(st *store.State) error {
+				st.Remailers[addr].NewConf = &store.Conf{LastUpdate: h.clock.Now()}
+				return nil
+			})
+		}
+		tick := h.cfg.Schedule.Tick
+		daily := func() bool {
+			return sched.Due(h.d.schedKey, addr+"|conf", h.clock.Now(), h.cfg.Schedule.ConfRequestInterval, tick)
+		}
+		other()
+		h.clock.Advance(30 * time.Minute)
+		h.mailer.fail = tc.fail
+		h.d.Requests(context.Background(), h.clock.Now(), nil, false)
+		h.mailer.fail = nil
+		n, want := 0, tc.more
+		if tc.fail == nil {
+			want++ // the first one went out
+			if daily() {
+				want++
+			}
+		}
+		for {
+			for _, m := range h.mailer.take() {
+				if bytes.Contains(m.Data, []byte("\nSubject: remailer-conf\n")) {
+					n++
+					if tc.again {
+						other()
+					}
+				}
+			}
+			h.clock.Advance(tick)
+			if !h.clock.Now().Before(e2eStart.Add(24 * time.Hour)) {
+				break
+			}
+			if daily() {
+				want++
+			}
+			h.d.Requests(context.Background(), h.clock.Now(), nil, false)
+		}
+		if n != want {
+			t.Errorf("%s: %d conf requests, want %d", tc.name, n, want)
+		}
+	}
+}
+
 // TestNewConf: after a conf with other options, which waits for a second one,
 // the conf is asked for once more, 30 minutes after the first request or as
 // soon as the daemon has read the reply.  Only the daily request counts for

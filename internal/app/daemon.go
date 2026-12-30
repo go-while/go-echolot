@@ -313,8 +313,10 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 				}
 			}
 			// A conf with other options counts once a second one says the
-			// same (§9.2): ask again, once, as soon as that one can count.
-			if n := r.NewConf; n != nil && !n.Asked && r.Status == store.StatusActive && !at.Before(n.LastUpdate.Add(keys.SightingGap)) {
+			// same (§9.2): ask again as soon as that one can count, but at
+			// most once per ConfRequestInterval, whatever comes back.
+			if n := r.NewConf; n != nil && r.Status == store.StatusActive && !at.Before(n.LastUpdate.Add(keys.SightingGap)) &&
+				!at.Before(r.ConfAsked.Add(s.ConfRequestInterval)) {
 				due = append(due, req{r.ID, addr, token.KindConf, true})
 			}
 		}
@@ -328,8 +330,8 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 	}
 	for i, q := range due {
 		err := d.sendRequest(ctx, q.id, q.addr, q.kind)
-		if q.extra && (err == nil || mailout.IsPermanent(err)) {
-			d.confAsked(q.id)
+		if q.extra && !errors.Is(err, mailout.ErrRateLimited) {
+			d.confAsked(q.id, at) // also if it failed: the daily request asks again
 		}
 		if ctx.Err() != nil {
 			left := len(due) - i
@@ -380,10 +382,10 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 }
 
 // confAsked records that remailer id was asked for a second conf like NewConf.
-func (d *Daemon) confAsked(id int) {
+func (d *Daemon) confAsked(id int, at time.Time) {
 	err := d.st.Update(func(st *store.State) error {
-		if r := st.RemailerByID(id); r != nil && r.NewConf != nil {
-			r.NewConf.Asked = true
+		if r := st.RemailerByID(id); r != nil {
+			r.ConfAsked = at.UTC()
 		}
 		return nil
 	})
