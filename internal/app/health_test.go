@@ -562,3 +562,45 @@ func TestPeerErrorText(t *testing.T) {
 		t.Errorf("cut: %d %q", len(got), got)
 	}
 }
+
+// TestHostilePeer: what one peer sends can't fill the log, nor keep what the
+// others sent from being saved.
+func TestHostilePeer(t *testing.T) {
+	h, _, _ := healthHarness(t)
+	now := h.clock.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		long := strings.Repeat("x", 60_000) // fits into the response header
+		switch r.URL.Path {
+		case "/good/mlist2.txt":
+			fmt.Fprintf(w, "Generated: %s\n", now.Add(-time.Hour).UTC().Format("Mon 02 Jan 2006 15:04:05 GMT"))
+		case "/odd/mlist2.txt": // the year -1 in UTC
+			fmt.Fprint(w, "Generated: Sat, 01 Jan 0000 00:30:00 +0500\n")
+		case "/odd/pubring.mix":
+			http.Redirect(w, r, "http://other.example/"+long, http.StatusFound)
+		case "/huge/mlist2.txt":
+			w.Header().Set("X", strings.Repeat("x", 1<<20))
+		default:
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			fmt.Fprintf(c, "HTTP/1.1 503 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", long)
+		}
+	}))
+	defer srv.Close()
+	h.cfg.Peers = nil
+	for _, n := range []string{"good", "odd", "huge", "long"} {
+		h.cfg.Peers = append(h.cfg.Peers, config.Peer{Name: n, Mlist2: srv.URL + "/" + n + "/mlist2.txt"})
+	}
+	h.restart()
+	before := h.log.Len()
+	h.d.CheckPeers(context.Background(), now)
+	h.wantCheck("peer_good", health.OK, "generated 1h ago")
+	h.wantCheck("peer_odd", health.Warn, "can't read the time")
+	h.wantCheck("peer_huge", health.Warn, "response headers exceeded")
+	if n := h.log.Len() - before; n > 8<<10 {
+		t.Errorf("%d bytes logged", n)
+	}
+}

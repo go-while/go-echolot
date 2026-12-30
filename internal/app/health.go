@@ -538,12 +538,12 @@ func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 		res := results[i]
 		switch {
 		case res.err != nil:
-			d.log.Warn("peer not fetched", "peer", p.Name, "url", p.Mlist2, "err", res.err)
+			d.log.Warn("peer not fetched", "peer", p.Name, "url", p.Mlist2, "err", bounded(res.err.Error()))
 		default:
 			d.log.Debug("peer fetched", "peer", p.Name, "generated", res.generated.Format(time.RFC3339))
 		}
 		if res.keysErr != nil {
-			d.log.Info("peer pubring not fetched", "peer", p.Name, "url", p.PubringURL(), "err", res.keysErr)
+			d.log.Info("peer pubring not fetched", "peer", p.Name, "url", p.PubringURL(), "err", bounded(res.keysErr.Error()))
 		}
 		for _, k := range res.keys {
 			d.log.Info("peer key disagreement", "peer", p.Name, "key", k)
