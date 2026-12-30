@@ -117,6 +117,12 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 		r.add(pk.KeyID, Rejected, "nick change to %s was rejected by the operator", pk.Nick)
 		return fresh
 	}
+	if k := newestProven(rem); k != nil && r.tok.Before(k.LastSeen) {
+		// It could count as the older one (FirstSeen).  If that is its own
+		// reply, only late, the next one lists it too.
+		r.add(pk.KeyID, Ignored, "new, but on a token from before %s was last seen", k.KeyID)
+		return false
+	}
 	cur := rotationBase(rem, r.now, r.cfg.RequireProof)
 	keyWhy := rotationProblem(cur, pk.Created, r.now, r.cfg.RotationWindow)
 	if !r.room() {
