@@ -658,6 +658,7 @@ func TestOldKeyListedAgain(t *testing.T) {
 	old := rem.Keys[pk(yamnLine).KeyID]
 	apply(st, rem.Address, now, yamnNext)
 	cur := rem.Keys[pk(yamnNext).KeyID]
+	old.Sightings = 2
 	SetProven(old, now)
 	SetProven(cur, now)
 	later := now.Add(12 * day)
@@ -671,6 +672,10 @@ func TestOldKeyListedAgain(t *testing.T) {
 		t.Errorf("published %+v, the old one is %+v", k, old)
 	}
 	expired := now.Add(15 * day) // the current key; the old one still answers
+	old.AnsweredAt = expired
+	if k := Publishable(rem, expired, true); k != nil {
+		t.Errorf("published after the current one ended: %+v", k)
+	}
 	const next = "yamn yamn@mixmin.net ffff0d2c3b4a59687766554433221100 4:0.2.7 E 2026-11-06 2026-11-20"
 	if res := applyAt(st, rem.Address, expired, expired, next); !hasResult(res, pk(next).KeyID, Accepted, "no valid key") {
 		t.Errorf("the next key: %v", res)
