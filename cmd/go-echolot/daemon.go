@@ -309,13 +309,15 @@ func cmdImport(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "imported %d remailers, %d keys, %d returned pings, %d lost pings, %d suggestions, %d thesaurus files\n",
 		rep.Remailers, rep.Keys, rep.Done, rep.Out, rep.Suggestions, rep.Thesaurus)
 	fmt.Fprintf(stdout, "dropped %d pings sent in the last day (their replies are Echolot's and can't be read)\n", rep.OutDropped)
-	fmt.Fprintf(stdout, "chain pings: %d returned, %d lost imported, %d dropped (recent, or a key not imported)\n",
+	fmt.Fprintf(stdout, "chain pings: %d returned, %d lost imported, %d dropped (recent, never sent, or a remailer not imported)\n",
 		rep.ChainDone, rep.ChainOut, rep.ChainDropped)
 	for _, p := range rep.Problems {
 		fmt.Fprintln(stdout, "not imported:", p)
 	}
-	fmt.Fprintf(stdout, "Echolot's reply tokens are accepted until %s; stop Echolot before starting go-echolot.\n",
-		time.Now().Add(echolotimport.LegacyWindow).UTC().Format(time.RFC3339))
+	if !rep.LegacyUntil.IsZero() {
+		fmt.Fprintf(stdout, "Echolot's reply tokens are accepted until %s.\n", rep.LegacyUntil.Format(time.RFC3339))
+	}
+	fmt.Fprintln(stdout, "Stop Echolot before starting go-echolot.")
 	return nil
 }
 

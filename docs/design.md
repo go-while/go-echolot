@@ -437,7 +437,7 @@ go-echolot import-echolot --metadata metadata.json --datadir ~/echolot/data \
   - import all `done` records; the first one of each key also proves that key (§9.2), since Echolot's ping was encrypted to it, so the imported keyring isn't empty until new pings return;
   - import `out` records older than 24 h, as genuine losses;
   - drop `out` records younger than 24 h. Their replies are GPG-encrypted and can't be verified, and dropping them avoids counting them as losses. The effect is ≤ 1 day of slightly fewer samples. A `gpg --decrypt` subprocess window for legacy pings is possible but not worth the code.
-- Chain pings: `chainpings.mix.out`/`.done`, with the rules for pings; only chains whose two keys were imported.
+- Chain pings: `chainpings.mix.out`/`.done`, with the rules for pings; only chains whose two remailers were imported.
 - Status, flags and ttl: copy. Prospective addresses become `Suggestions`.
 - **Not imported:** `fromlines` (they expire after 5 d anyway), GnuPG state.
 
