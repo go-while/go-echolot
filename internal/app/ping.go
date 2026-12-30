@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-while/go-echolot/internal/health"
 	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/mailin"
 	"github.com/go-while/go-echolot/internal/mailout"
@@ -220,8 +221,14 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 }
 
 // BuildStats writes mlist2.txt and mlist.txt (design §7.3-7.4).  It
-// returns how many writes failed.
+// returns how many writes failed.  While no ping of any remailer comes back,
+// most likely our own mail doesn't work: the files stay as they are and get
+// old, instead of saying that every remailer fails.
 func (d *Daemon) BuildStats(at time.Time) (failed int) {
+	if c, pinged := d.replies(at); c.State != health.OK && pinged >= health.MinPingable {
+		d.log.Warn("stats not written: no replies to any pings", "check", c.Detail)
+		return 1
+	}
 	since := at.Add(-time.Duration(d.cfg.Stats.Days) * 24 * time.Hour)
 	params := stats.Params{Days: d.cfg.Stats.Days, Weights: d.cfg.Stats.Weights,
 		SkewAbs: d.cfg.Stats.SkewAbs, SkewPercent: d.cfg.Stats.SkewPercent}

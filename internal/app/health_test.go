@@ -515,6 +515,47 @@ func TestStartAfterPause(t *testing.T) {
 	}
 }
 
+// TestStatsWithoutReplies: when no ping of any remailer comes back, the
+// published stats stay as they are.
+func TestStatsWithoutReplies(t *testing.T) {
+	h, real, _ := healthHarness(t)
+	h.st.Update(func(st *store.State) error { // a second one that is pinged
+		r, err := st.AddRemailer("b@example.org", h.clock.Now())
+		if err != nil {
+			return err
+		}
+		k := *st.Remailers["yamn@virebent.art"].Keys[real]
+		k.Address = r.Address
+		r.PingIt, r.Keys = true, map[string]*store.Key{real: &k}
+		return nil
+	})
+	file := filepath.Join(h.cfg.Paths.ResultsDir, "mlist2.txt")
+	h.d.BuildStats(h.clock.Now())
+	first, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.command("sendpings")
+	out, _ := h.st.Pings("yamn@virebent.art", time.Time{})
+	for _, tc := range []struct {
+		after  time.Duration
+		failed int
+	}{{2 * time.Hour, 0}, {2 * time.Hour, 1}} {
+		h.clock.Advance(tc.after)
+		if n := h.d.BuildStats(h.clock.Now()); n != tc.failed {
+			t.Errorf("after %s: %d failed\n%s", tc.after, n, h.log)
+		}
+	}
+	second, _ := os.ReadFile(file)
+	h.st.PingDone(out[0].ID, h.clock.Now(), 60)
+	if n := h.d.BuildStats(h.clock.Now()); n != 0 {
+		t.Errorf("a ping came back: %d failed", n)
+	}
+	if third, _ := os.ReadFile(file); bytes.Equal(first, second) || bytes.Equal(second, third) {
+		t.Errorf("%s\n%s\n%s", first, second, third)
+	}
+}
+
 // TestPeerFuture: a peer's Generated: in the future counts as the time
 // of the fetch, so the peer still goes stale when it's down.
 func TestPeerFuture(t *testing.T) {
