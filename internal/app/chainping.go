@@ -28,15 +28,17 @@ import (
 // in intensive care.  Their returns decide the broken chains of mlist2.txt.
 
 // chainHops returns the remailers chain pings go through at t: those we
-// ping, each with the key clients encrypt to (Publishable).
-func (d *Daemon) chainHops(t time.Time) ([]chain.Hop, map[string]replies.ParsedKey, map[string]int) {
+// ping, each with the key clients encrypt to (Publishable).  Without hidden,
+// only those that are listed: the first hop sees the address of the second.
+func (d *Daemon) chainHops(t time.Time, hidden bool) ([]chain.Hop, map[string]replies.ParsedKey, map[string]int) {
 	var hops []chain.Hop
 	pks := map[string]replies.ParsedKey{}
 	ids := map[string]int{}
 	d.st.View(func(st *store.State) {
 		for _, addr := range slices.Sorted(maps.Keys(st.Remailers)) {
 			r := st.Remailers[addr]
-			if !r.PingIt || r.Status == store.StatusDead || r.Status == store.StatusDisabled || r.Status == store.StatusNotARemailer {
+			if !r.PingIt || r.Status == store.StatusDead || r.Status == store.StatusDisabled || r.Status == store.StatusNotARemailer ||
+				!hidden && (r.Conf == nil || !output.ListIt(r.ShowIt, r.Conf.Caps)) {
 				continue
 			}
 			k := keys.Publishable(r, t, d.cfg.Keys.RequireProof)
@@ -53,10 +55,12 @@ func (d *Daemon) chainHops(t time.Time) ([]chain.Hop, map[string]replies.ParsedK
 
 // ChainPings sends the chain pings due at the tick at.  With now set, it
 // sends those of pairs ("a:b" each, by address) now, or of every pair for
-// "all": sendchainpings.  It stops at the mail.max_per_hour fuse.  It
-// returns how many were not sent, bad pairs included.
+// "all": sendchainpings.  Remailers that aren't listed only get those of pairs
+// named here.  It stops at the mail.max_per_hour fuse.  It returns how many
+// were not sent, bad pairs included.
 func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, now bool) (failed int) {
-	hops, pks, ids := d.chainHops(at)
+	all := now && len(pairs) == 1 && pairs[0] == "all"
+	hops, pks, ids := d.chainHops(at, now && !all)
 	// stored returns the address of a hop as stored, for a as typed (§6.4):
 	// the one typed exactly, else the first that is the same address.
 	stored := func(a string) string {
@@ -75,7 +79,7 @@ func (d *Daemon) ChainPings(ctx context.Context, at time.Time, pairs []string, n
 	switch {
 	case !now:
 		due = chain.Due(d.schedKey, chain.Pairs(hops), d.chainRes.Care, at, d.cfg.Schedule.Tick)
-	case len(pairs) == 1 && pairs[0] == "all":
+	case all:
 		due = chain.Pairs(hops)
 	default:
 		for _, p := range pairs {
@@ -191,19 +195,27 @@ func (d *Daemon) receiveChainPing(tok token.Token, m *mailin.Message) error {
 	return nil
 }
 
-// chainSections evaluates the chains when due (at most every 4 h, §8.2)
+// chainSections evaluates the chains when due (every 4 h, §8.2, and when other
+// remailers are listed: the public section names only those)
 // and returns the broken sections, public and private.  rows are the
 // private mlist2.txt rows of this stats run: their reliability and
 // latency judge the chains.
 func (d *Daemon) chainSections(rows []output.Row, at time.Time) (pub, priv output.Sections) {
-	if d.chainAt.IsZero() || at.Before(d.chainAt) || at.Sub(d.chainAt) >= chain.Update {
+	var listed []string
+	for _, r := range rows {
+		if r.ListIt {
+			listed = append(listed, r.Nick)
+		}
+	}
+	slices.Sort(listed)
+	if d.chainAt.IsZero() || at.Before(d.chainAt) || at.Sub(d.chainAt) >= chain.Update || !slices.Equal(listed, d.chainFor) {
 		rems := make([]chain.Remailer, len(rows))
 		for i, r := range rows {
 			rems[i] = chain.Remailer{Addr: r.Address, Nick: r.Nick, ListIt: r.ListIt,
 				Reliability: r.Stats.Reliability, Latency: r.Stats.Latency}
 		}
 		d.chainRes = chain.Evaluate(d.st.ChainPings(at.Add(-chain.Window)), rems, at)
-		d.chainAt = at
+		d.chainAt, d.chainFor = at, listed
 		if n := len(d.chainRes.Broken); n > 0 {
 			d.log.Info("broken chains", "count", n)
 		}
