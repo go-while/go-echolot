@@ -82,9 +82,12 @@ func TestResolvePendingKey(t *testing.T) {
 	if res := ResolvePending(st, now.Add(26*time.Hour), cfg); len(res) != 0 {
 		t.Errorf("replaced again: %v", res)
 	}
-	// listed again: the remailer still has it
-	if res := applyAt(st, "yamn@virebent.art", now.Add(3*time.Hour), now.Add(3*time.Hour), victorLine); !hasResult(res, oldID, Accepted, "replaced key listed again") || old.State != store.KeyStateActive {
-		t.Errorf("listed again: %v %s", res, old.State)
+	// listed again: active, but it must be proven anew
+	if res := applyAt(st, "yamn@virebent.art", now.Add(3*time.Hour), now.Add(3*time.Hour), victorLine); !hasResult(res, oldID, Accepted, "replaced key listed again") || old.State != store.KeyStateActive || Proven(old) {
+		t.Errorf("listed again: %v %s, proven %v", res, old.State, old.ProvenAt)
+	}
+	if k := Publishable(rem, now.Add(25*time.Hour), true); k == nil || k.KeyID != victorNextID {
+		t.Errorf("published after the old key was listed again: %v", k)
 	}
 
 	// a rejected or deleted key drops the change
