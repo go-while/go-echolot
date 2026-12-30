@@ -490,11 +490,25 @@ func cleanText(s string) string {
 	return sanitize(s, true)
 }
 
+// split is what can split a word in a reply: a line break, also in a quote or
+// quoted-printable, or an HTML tag.
+const split = `(?:=?\n[ \t>]*|<[^<>@]*>)?`
+
+// replyToken matches the time and MAC of a reply address (internal/token),
+// also as quoted-printable, URL or HTML text; base64Part a MIME part in base64:
+// its headers, the empty line and the encoded lines.
+var (
+	replyToken = regexp.MustCompile(`(?i)((?:[0-9]` + split + `){9,12}(?:=|=3d|%3d|&#61;)` + split + `)(?:[0-9a-f]` + split + `){8,64}`)
+	base64Part = regexp.MustCompile(`(?mi)(^[ \t>]*content-transfer-encoding:\s*base64\b.*\n(?:.*[^ \t>\n].*\n)*(?:[ \t>]*\n)+)(?:[ \t>]*[a-z0-9+/=]+[ \t]*(?:\n|\z))+`)
+)
+
 // cleanBody is a raw reply as published: CRLF as LF, and otherwise as
 // cleanText, so a browser that sniffs gets nothing it could mistake for
-// markup controls or another encoding.
+// markup controls or another encoding.  A reply may quote our request:
+// its token would let every reader answer it for the remailer.
 func cleanBody(b []byte) []byte {
-	return []byte(sanitize(string(b), true))
+	s := base64Part.ReplaceAllString(sanitize(string(b), true), "$1...\n")
+	return []byte(replyToken.ReplaceAllString(s, "$1..."))
 }
 
 func sanitize(s string, lines bool) string {
