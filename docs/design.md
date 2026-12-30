@@ -546,7 +546,7 @@ D/yamn.yml:
   urls:    {fetch: false, key_pinning: off}
   remailer: {address: pinger@pinger.example.org}
   stats:   {num_copies: 1, use_expired: false}
-yamn --config D/yamn.yml --dir D -m --stdout -c 1 --nodummy -l <addr1>[,<addr2>]
+yamn --config D/yamn.yml --dir D -m --stdout -c 1 --nodummy -l hop1[,hop2]
 ```
 
 Notes from yamn master (as of yamn #70/#71, 2026-10-22):
@@ -559,7 +559,7 @@ Notes from yamn master (as of yamn #70/#71, 2026-10-22):
 - **Exit status:** `yamn -m` exits 1 on errors such as an unknown or held remailer or a bad chain (Y-46). That is a local failure (`abort`, §5.3), not a lost ping.
 - **Own directory and config** (`--dir`, `--config`), so a remailer on the same host is unaffected (question 15).
 
-- Pass addresses in `-l`, not nicks. `Pubring.Get` resolves anything containing `@` by address (`Y:keymgr/public.go:139-165`), which avoids any nick ambiguity.
+- The hops are named `hop1`, `hop2` in `D/pubring.mix` and in `-l`: every user of the machine can read a command line, and a nick or an address there would show which remailers are pinged but not listed. yamn finds a hop without `@` by its name (`Y:keymgr/public.go:196-213`) and puts only addresses into the packet.
 - The output is an mboxrd stream (`Y:mbox.go:38-57`). Expect exactly one entry whose `To:` is hop 1.
 - yamn writes `To:`, `From: <remailer.address>` and `Subject: yamn-<ver>` (`Y:utils.go:265-270`). go-echolot adds `Date:` and `Message-ID:` when it sends over SMTP; sendmail adds them itself.
 - 30 s timeout. Stderr is logged.
@@ -1062,7 +1062,7 @@ These are merged in go-while/yamn and change what go-echolot has to do:
   - (a) Postfix: `recipient_delimiter = +` plus `home_mailbox = Maildir/` (or a per-user `mailbox_command`-free local delivery). Everything for `pinger+*@domain` lands in `~pinger/Maildir/new`.
   - (b) Any MTA: `~pinger/.forward` = `"|/usr/local/bin/go-echolot deliver"`. `deliver` writes into the Maildir atomically and records `ORIGINAL_RECIPIENT`/`EXTENSION` from Postfix's environment as `X-Original-To`.
   - (c) A dedicated virtual Maildir for a subdomain (`pinger.example.org`). This is cleanest for SPF, DKIM and DMARC.
-- **Mail out:** `mail.method: sendmail` (default; the MTA queues and retries), or `smtp`. Under the systemd unit below Postfix needs `smtp` with `smtp_relay = localhost`: its `sendmail` queues mail through the setgid `postdrop`, which `NoNewPrivileges` turns off, in `/var/spool/postfix`, which `ProtectSystem=strict` makes read-only. It then tries again until it is killed (seen with Postfix 3.8.6). The `smtp` method reuses yamn's TLS policy: verify the relay, STARTTLS required for a non-loopback relay, AUTH only to the relay; cf. `Y:mail.go:446-604`. The envelope sender is a VERP bounce token (§6.2).
+- **Mail out:** `mail.method: sendmail` (default; the MTA queues and retries), or `smtp`. Under the systemd unit below Postfix needs `smtp` with `smtp_relay = localhost`: its `sendmail` queues mail through the setgid `postdrop`, which `NoNewPrivileges` turns off, in `/var/spool/postfix`, which `ProtectSystem=strict` makes read-only. It then tries again until it is killed (seen with Postfix 3.8.6). Every user of the machine can see the recipient and the envelope sender on the command line of `sendmail`, also for a remailer that isn't listed; `smtp` doesn't show them. The `smtp` method reuses yamn's TLS policy: verify the relay, STARTTLS required for a non-loopback relay, AUTH only to the relay; cf. `Y:mail.go:446-604`. The envelope sender is a VERP bounce token (§6.2).
 - **Postfix notes** (from the mbox-mo1 setup, 2026-10-25):
   - **Local recipients:** Postfix's default `local_recipient_maps` (passwd + aliases) accepts mail for every system account (`nobody@`, `daemon@` …). That mail then bounces, which is backscatter, and stays in the queue when port 25 is blocked. Accept only the pinger and root: `local_recipient_maps = hash:/etc/postfix/local_recipients $alias_maps`, the file holding `pinger ok` and `root ok` (`postmap` it). Unknown users then get 550 at RCPT and `pinger+anything` is still accepted.
   - **Outgoing port 25 blocked** (common at VPS providers): reach the remailers on their other ports with a `transport_maps` entry per domain, e.g. `mixmin.net smtp:[fleegle.mixmin.net]:2525`, `remailer.frell.eu.org smtp:[mail2.frell.eu.org]:2525`, `virebent.art smtps:[mail.virebent.art]:465`. The `smtps` transport needs a `master.cf` service: `postconf -M 'smtps/unix=smtps unix - - y - - smtp'` and `postconf -P 'smtps/unix/smtp_tls_wrappermode=yes' 'smtps/unix/smtp_tls_security_level=encrypt'`. A remailer not in the map can't be reached that way. A `relayhost` on 587 with SASL (and `smtp_tls_policy_maps` set to `secure` for it, so its certificate is verified) covers everything outside `transport_maps`: mail to `operator_address` and `health.notify`, and new remailers until they get a direct entry.
