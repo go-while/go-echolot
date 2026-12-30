@@ -191,6 +191,33 @@ func writeStatus(dir string, r *health.Report) error {
 	return fileutil.WriteAtomic(filepath.Join(dir, StatusText), r.Text(), 0o644)
 }
 
+// replies checks that pings come back, and returns how many remailers are
+// pinged.
+func (d *Daemon) replies(now time.Time) (health.Check, int) {
+	d.health.mu.Lock()
+	replyClock := d.health.started
+	d.health.mu.Unlock()
+	lastReply, waiting := d.st.ReplyStatus()
+	pingable := 0
+	d.st.View(func(st *store.State) {
+		for _, r := range st.Remailers {
+			if r.PingIt && r.Status != store.StatusDead && r.Status != store.StatusDisabled &&
+				r.Status != store.StatusNotARemailer && len(keys.Pingable(r, now, d.cfg.Keys.Retention)) > 0 {
+				pingable++
+			}
+		}
+		// Pings sent before a restart count from it: the replies that
+		// waited in the Maildir are read in the first minute.
+		if st.Health != nil && !st.Health.ReplyClock.IsZero() {
+			replyClock = st.Health.ReplyClock
+		}
+	})
+	if !waiting.IsZero() && waiting.Before(replyClock) {
+		waiting = replyClock
+	}
+	return health.Replies(lastReply, waiting, pingable, d.cfg.Schedule.PingInterval, now), pingable
+}
+
 // HealthChecks runs the checks at now (design §10.2).
 func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	h := &d.health
@@ -198,12 +225,11 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	started, lastScan, behind, stErr, stRan := h.started, h.lastScan, h.behind, h.selfTestErr, h.selfTestRan
 	h.mu.Unlock()
 
-	lastReply, waiting := d.st.ReplyStatus()
+	replies, _ := d.replies(now)
 	sent, failed, limited := h.sends.Counts(now)
 	gen, genErr := readGenerated(filepath.Join(d.cfg.Paths.ResultsDir, "mlist2.txt"))
 
 	var (
-		pingable          int
 		published         int
 		expiring, pending []string
 		bounces           map[string]time.Time
@@ -212,12 +238,6 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		unfetched         []string
 	)
 	d.st.View(func(st *store.State) {
-		for _, r := range st.Remailers {
-			if r.PingIt && r.Status != store.StatusDead && r.Status != store.StatusDisabled &&
-				r.Status != store.StatusNotARemailer && len(keys.Pingable(r, now, d.cfg.Keys.Retention)) > 0 {
-				pingable++
-			}
-		}
 		public, _ := output.Keyrings(st, now, d.cfg.Keys.RequireProof)
 		published = len(public)
 		for _, pk := range public {
@@ -232,15 +252,6 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 			} else if !p.Rejected {
 				pending = append(pending, name+": "+p.Kind)
 			}
-		}
-		// Pings sent before a restart count from it: the replies that
-		// waited in the Maildir are read in the first minute.
-		replyClock := started
-		if st.Health != nil && !st.Health.ReplyClock.IsZero() {
-			replyClock = st.Health.ReplyClock
-		}
-		if !waiting.IsZero() && waiting.Before(replyClock) {
-			waiting = replyClock
 		}
 		if st.Health != nil {
 			bounces = map[string]time.Time{}
@@ -271,7 +282,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 
 	checks := []health.Check{
 		health.Scan(lastScan, behind, started, now),
-		health.Replies(lastReply, waiting, pingable, d.cfg.Schedule.PingInterval, now),
+		replies,
 		health.Sends(sent, failed, limited),
 		health.Mlist2(gen, genErr, d.cfg.Schedule.StatsInterval, started, now),
 		health.Keys(published, expiring),
