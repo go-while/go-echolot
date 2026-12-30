@@ -805,9 +805,9 @@ How each improvement changes the output compared with Echolot:
 **States** (`E:Storage/File.pm:1152-1222`):
 - `active` → `ttl timeout` when `TTL ≤ 0` (5 conf requests without any valid conf/key reply, about 5 d);
 - `ttl timeout` → `dead` after 8 weekly resurrection checks fail;
-- any valid reply → `active`.
+- any valid reply → `active`. A `dead` remailer is no longer asked or pinged on schedule: `enable` makes it active again, or its answer to a `getkeyconf <addr>`.
 
-Unlike Echolot, `pingit` pings are also suspended in `dead` (configurable). In `ttl timeout` pinging continues, because the stats should show the outage.
+Unlike Echolot, `pingit` pings are also suspended in `dead`. In `ttl timeout` pinging continues, because the stats should show the outage.
 
 **Expiry:** as the table in §5.1.
 

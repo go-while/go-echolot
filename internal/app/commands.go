@@ -48,7 +48,7 @@ func Apply(st *store.State, c Command, now time.Time) ([]string, error) {
 			switch {
 			case !on:
 				r.Status = store.StatusDisabled
-			case r.Status == store.StatusDisabled || r.Status == store.StatusNotARemailer:
+			case r.Status == store.StatusDisabled || r.Status == store.StatusNotARemailer || r.Status == store.StatusDead:
 				r.Status = store.StatusActive
 				keys.RestoreTTL(r)
 			}
