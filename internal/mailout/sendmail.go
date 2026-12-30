@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -57,6 +58,10 @@ func (s *sendmail) Send(ctx context.Context, m Mail) error {
 	out := &boundedBuffer{max: maxOutput}
 	cmd.Stdout = out
 	cmd.Stderr = out
+	// Kill its children too: Postfix's sendmail starts postdrop, which tries
+	// for ever to write a queue file.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	// A child that keeps the output pipes open must not hold us up.
 	cmd.WaitDelay = 5 * time.Second
 	err := cmd.Run()

@@ -5,5 +5,6 @@ out=${FAKESENDMAIL_OUT:?}
 for a in "$@"; do printf '%s\n' "$a"; done > "$out.args"
 cat > "$out.stdin"
 if [ -n "$FAKESENDMAIL_STDERR" ]; then printf '%s\n' "$FAKESENDMAIL_STDERR" >&2; fi
+if [ -n "$FAKESENDMAIL_CHILD_SLEEP" ]; then sleep "$FAKESENDMAIL_CHILD_SLEEP"; fi
 if [ -n "$FAKESENDMAIL_SLEEP" ]; then exec sleep "$FAKESENDMAIL_SLEEP"; fi
 exit "${FAKESENDMAIL_EXIT:-0}"
