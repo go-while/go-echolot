@@ -505,7 +505,7 @@ func (d *Daemon) Handle(ctx context.Context, tok token.Token, m *mailin.Message)
 	if replies.IsNotARemailer(body) {
 		return d.st.Update(func(st *store.State) error {
 			if r := st.RemailerByID(tok.ID); r != nil {
-				if why := keys.NotARemailer(r, tok.Time, now); why != "" {
+				if why := keys.NotARemailer(r, tok.Time); why != "" {
 					d.log.Warn("\"not a remailer\" reply ignored", "remailer", r.Address, "reason", why)
 					return nil
 				}

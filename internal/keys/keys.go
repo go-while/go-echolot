@@ -287,18 +287,16 @@ func CheckKey(pk replies.ParsedKey, rem *store.Remailer, today civil.Date) error
 // NotARemailer handles a "not a remailer" reply that came back on a token
 // for rem (§6.4): no more requests or pings, until the operator turns it
 // back on.  It returns why the reply doesn't count, or "": anyone who saw a
-// request can send one for 7 days, so not for a remailer whose pings come
-// back, nor with a token no newer than its last reply.
-func NotARemailer(rem *store.Remailer, tok, now time.Time) string {
+// request can send one for 7 days, so not for a remailer with a proven key,
+// nor with a token no newer than its last reply.
+func NotARemailer(rem *store.Remailer, tok time.Time) string {
 	if rem.Conf != nil && !tok.After(rem.Conf.LastUpdate) {
 		return "older than its last conf"
 	}
 	for _, k := range rem.Keys {
 		switch {
-		case k.State != store.KeyStateRejected && Proven(k) && Valid(k, now):
+		case k.State != store.KeyStateRejected && Proven(k): // expired or silent too: it may come back
 			return "key " + k.KeyID + " is proven"
-		case k.State != store.KeyStateRejected && age(rem, k.AnsweredAt, now) <= AnswerMaxAge: // its end may be forged
-			return "key " + k.KeyID + " answers pings"
 		case !tok.After(k.LastSeen):
 			return "older than its last key reply"
 		}

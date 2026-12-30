@@ -309,28 +309,30 @@ func TestNotARemailer(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
 	k := rem.Keys[pk(yamnLine).KeyID]
-	if why := NotARemailer(rem, k.LastSeen, now); !strings.Contains(why, "last key reply") || !rem.PingIt {
+	if why := NotARemailer(rem, k.LastSeen); !strings.Contains(why, "last key reply") || !rem.PingIt {
 		t.Errorf("replay: %q %+v", why, rem)
 	}
 	rem.Conf = &store.Conf{LastUpdate: now.Add(-2 * time.Hour)}
-	if why := NotARemailer(rem, now.Add(-2*time.Hour), now); !strings.Contains(why, "last conf") || !rem.PingIt {
+	if why := NotARemailer(rem, now.Add(-2*time.Hour)); !strings.Contains(why, "last conf") || !rem.PingIt {
 		t.Errorf("replay after a conf: %q %+v", why, rem)
 	}
 	SetProven(k, now)
-	if why := NotARemailer(rem, now, now); !strings.Contains(why, "proven") || !rem.PingIt || !rem.Fetch || rem.Status != store.StatusActive {
+	if why := NotARemailer(rem, now); !strings.Contains(why, "proven") || !rem.PingIt || !rem.Fetch || rem.Status != store.StatusActive {
 		t.Errorf("proven: %q %+v", why, rem)
 	}
-	// the proven key has expired, maybe by a forged date: not while it answers
-	if why := NotARemailer(rem, now.Add(48*time.Hour), now.Add(48*time.Hour)); !strings.Contains(why, "answers pings") || !rem.PingIt {
-		t.Errorf("expired, but answers: %q %+v", why, rem)
-	}
-	if why := NotARemailer(rem, now.Add(121*time.Hour), now.Add(121*time.Hour)); why != "" || rem.PingIt {
+	// nor when that key has expired: the remailer may only be down
+	k.Expires, k.AnsweredAt = date("2026-10-01"), now.Add(-10*24*time.Hour)
+	if why := NotARemailer(rem, now); !strings.Contains(why, "proven") || !rem.PingIt {
 		t.Errorf("expired: %q %+v", why, rem)
+	}
+	k.State = store.KeyStateRejected
+	if why := NotARemailer(rem, now); why != "" || rem.PingIt {
+		t.Errorf("rejected: %q %+v", why, rem)
 	}
 
 	st = newState()
 	rem = st.Remailers["yamn@mixmin.net"]
-	if why := NotARemailer(rem, now, now); why != "" || rem.PingIt || rem.Fetch || !rem.ShowIt || rem.Status != store.StatusNotARemailer {
+	if why := NotARemailer(rem, now); why != "" || rem.PingIt || rem.Fetch || !rem.ShowIt || rem.Status != store.StatusNotARemailer {
 		t.Errorf("%+v", rem)
 	}
 	// a later valid reply doesn't turn it back on
