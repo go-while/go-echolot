@@ -60,6 +60,9 @@ var (
 	ErrRateLimited = errors.New("mail.max_per_hour reached")
 )
 
+// maxErrText is how much of an error's text Error shows.
+const maxErrText = 500
+
 // Error is a failed delivery attempt.
 type Error struct {
 	Server    string // "host:port", the sendmail path, or "" (rate fuse)
@@ -76,7 +79,11 @@ func (e *Error) Error() string {
 	}
 	b.WriteString(e.Op)
 	b.WriteString(": ")
-	b.WriteString(e.Err.Error())
+	msg := e.Err.Error() // it may quote a long reply of the server
+	b.WriteString(msg[:min(len(msg), maxErrText)])
+	if len(msg) > maxErrText {
+		b.WriteString("...")
+	}
 	return b.String()
 }
 

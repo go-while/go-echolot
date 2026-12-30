@@ -152,6 +152,32 @@ func TestSMTPReplies(t *testing.T) {
 	}
 }
 
+// TestSMTPLongReplies: a server, or someone on the way before STARTTLS, can't
+// use up the memory with a reply that doesn't end, nor the log with a long one.
+func TestSMTPLongReplies(t *testing.T) {
+	long := strings.Repeat("x", 2<<20)
+	for name, tc := range map[string]struct {
+		step, reply, want string
+		permanent         bool
+	}{
+		"one line":   {"GREETING", "220 " + long, "greeting: the server sent more than 1048576 bytes", false},
+		"many lines": {"EHLO", strings.Repeat("250-x\r\n", 1<<20/6), "ehlo: the server sent more than 1048576 bytes", false},
+		"refusal":    {"RCPT", "550 " + long[:300<<10], ": 550 ", true},
+	} {
+		f := newFakeSMTP(t, func(f *fakeSMTP) { f.replies[tc.step] = tc.reply })
+		cfg := smtpCfg(f, "127.0.0.1")
+		cfg.UseTLS = false
+		m, err := NewSMTP(cfg, "", fastOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = m.Send(context.Background(), testMail())
+		if err == nil || !strings.Contains(err.Error(), tc.want) || len(err.Error()) > 700 || IsPermanent(err) != tc.permanent {
+			t.Errorf("%s: %.200v", name, err)
+		}
+	}
+}
+
 func TestSMTPTarpit(t *testing.T) {
 	o := fastOpts
 	o.CommandTimeout = 200 * time.Millisecond
