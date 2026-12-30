@@ -1246,7 +1246,7 @@ Other sections refer to config keys as `section.key` (e.g. `keys.require_proof`,
 
 Echolot-compatible verbs (`E:pingd` POD, `E:Commands.pm`):
 - `run` (replaces `start`; foreground; `--detach` is not provided because systemd handles that);
-- `add <addr> [nick]`, `delete`, `enable` (all flags on; `showit` stays as it was after "dead" or "not a remailer"), `disable`, `set showit|pingit|fetch=on|off… <addr…>`;
+- `add <addr> [nick]`, `delete`, `enable` (all flags on; `showit` only after `disable`, else it stays as it was), `disable`, `set showit|pingit|fetch=on|off… <addr…>`;
 - `getkeyconf [addr…]`, `sendpings [addr…]`, `sendchainpings a:b…|all`;
 - `buildstats`, `buildkeys`, `dumpconf`.
 
