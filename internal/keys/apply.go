@@ -98,6 +98,9 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 		r.add(pk.KeyID, Rejected, "%v", err)
 		return false
 	}
+	if pk.Nick == rem.Nick {
+		r.pin(pk.Nick) // it still calls itself that, whatever becomes of the key
+	}
 	if k := rem.Keys[pk.KeyID]; k != nil {
 		return r.knownKey(k, pk)
 	}
@@ -293,15 +296,22 @@ func (r *reply) seen(k *store.Key) {
 	}
 }
 
-// pin pins nick as rem's nick if rem is unpinned (TOFU), and records that
-// the pinned nick was seen.  The caller checked nickProblem.
+// pin pins nick as rem's nick if rem is unpinned (TOFU).  If it is the
+// pinned one, the nick changes earlier replies asked for are over.  The
+// caller checked nickProblem.
 func (r *reply) pin(nick string) {
 	if r.rem.Nick == "" {
 		r.rem.Nick = nick
 		r.add("", Accepted, "nick %s pinned", nick)
 		return
 	}
-	r.seeOld(nick)
+	r.st.Pending = slices.DeleteFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		over := pc.Address == r.rem.Address && pc.Kind == store.PendingNickChange && !pc.Rejected && !r.tok.Before(pc.LastSeen)
+		if over {
+			r.add("", Dropped, "nick change to %s: the remailer still calls itself %s", pc.New, nick)
+		}
+		return over
+	})
 }
 
 // rotationBase returns the key a new key of rem is judged against (§9.2):
@@ -336,8 +346,8 @@ func rotationProblem(cur *store.Key, pk replies.ParsedKey, now time.Time, window
 	return ""
 }
 
-// pend finds or adds the pending change kind old -> new for rem and counts
-// a sighting of it.  Key changes count sightings on the key instead.  With
+// pend finds or adds the pending change kind old -> new for rem and records
+// when it was seen.  Key changes record that on the key instead.  With
 // MaxChanges open nick changes, a new one takes the place of the
 // one last seen longest ago, in a reply to an older request; if there is
 // none, it isn't stored.
@@ -358,20 +368,13 @@ func (r *reply) pend(kind, old, new string) *store.PendingChange {
 			continue
 		}
 		if kind != store.PendingKeyChange && r.tok.After(pc.LastSeen) {
-			if pc.SightedAt.IsZero() { // state written before SightedAt
-				pc.SightedAt = pc.LastSeen
-				if pc.Sightings <= 1 {
-					pc.SightedAt = pc.Since
-				}
-			}
-			sighting(&pc.Sightings, &pc.SightedAt, r.tok)
 			pc.LastSeen = r.tok
 		}
 		return pc
 	}
 	pc := store.PendingChange{Address: r.rem.Address, Kind: kind, Old: old, New: new, Since: r.now}
 	if kind != store.PendingKeyChange {
-		pc.Sightings, pc.LastSeen, pc.SightedAt = 1, r.tok, r.tok
+		pc.LastSeen = r.tok
 		if n >= MaxChanges {
 			if out < 0 {
 				return &pc
@@ -381,17 +384,6 @@ func (r *reply) pend(kind, old, new string) *store.PendingChange {
 	}
 	r.st.Pending = append(r.st.Pending, pc)
 	return &r.st.Pending[len(r.st.Pending)-1]
-}
-
-// seeOld records that a reply showed old, the pinned nick, for the pending
-// changes away from it.
-func (r *reply) seeOld(old string) {
-	for i := range r.st.Pending {
-		pc := &r.st.Pending[i]
-		if pc.Address == r.rem.Address && pc.Kind == store.PendingNickChange && pc.Old == old && r.tok.After(pc.OldSeen) {
-			pc.OldSeen = r.tok
-		}
-	}
 }
 
 // suggest records a Suggestion for addr unless it is known (§9.3).  One

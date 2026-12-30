@@ -331,27 +331,31 @@ func TestQuarantinedKeySightings(t *testing.T) {
 	}
 }
 
-func TestNickChangeSightings(t *testing.T) {
+// TestNickChangeOver: a nick change is open only until a reply to the same
+// or a later request has the pinned nick again.
+func TestNickChangeOver(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	const line = "mixmin yamn@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05"
 	tok := now.Add(-2 * time.Hour)
 	apply(st, "yamn@mixmin.net", tok, line)
-	apply(st, "yamn@mixmin.net", tok.Add(10*time.Minute), line) // not 30 min apart
+	apply(st, "yamn@mixmin.net", tok.Add(time.Hour), line)
 	pc := findPending(st, "yamn@mixmin.net", store.PendingNickChange, "mixmin")
-	if pc == nil || pc.Sightings != 1 || !pc.LastSeen.Equal(tok.Add(10*time.Minute)) {
-		t.Fatalf("%+v", pc)
+	if pc == nil || !pc.LastSeen.Equal(tok.Add(time.Hour)) || len(st.Pending) != 1 { // the key itself is a normal rotation
+		t.Fatalf("%v", st.Pending)
 	}
-	apply(st, "yamn@mixmin.net", tok.Add(30*time.Minute), line) // 20 min after the last reply, 30 after the first
-	if pc.Sightings != 2 {
-		t.Errorf("%+v", pc)
+	apply(st, "yamn@mixmin.net", tok.Add(30*time.Minute), yamnLine) // a late reply
+	if len(st.Pending) != 1 {
+		t.Error("a reply to an older request ended the change")
 	}
-	// the old nick seen again
-	apply(st, "yamn@mixmin.net", tok.Add(90*time.Minute), yamnLine)
-	if !pc.OldSeen.Equal(tok.Add(90 * time.Minute)) {
-		t.Errorf("OldSeen %s", pc.OldSeen)
-	}
-	if len(st.Pending) != 1 { // the key itself is a normal rotation
-		t.Errorf("%v", st.Pending)
+	// Whatever else is new: the version, or the key, which goes into quarantine.
+	for i, with := range []string{strings.Replace(yamnLine, "4:0.2.7", "4:0.2.9", 1),
+		"yamn yamn@mixmin.net 00112233445566778899aabbccddeeff 4:0.2.7 E 2026-10-01 2026-11-05"} {
+		at := tok.Add(time.Duration(i+1) * time.Hour)
+		apply(st, "yamn@mixmin.net", at, line)
+		res := apply(st, "yamn@mixmin.net", at, with)
+		if !hasResult(res, "", Dropped, "still calls itself yamn") || findPending(st, "yamn@mixmin.net", store.PendingNickChange, "mixmin") != nil {
+			t.Errorf("%s: %v %v", with, res, st.Pending)
+		}
 	}
 }
 
