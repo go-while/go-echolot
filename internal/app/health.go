@@ -81,10 +81,15 @@ func (h *healthState) selfTested(at time.Time, err error) {
 	h.mu.Unlock()
 }
 
+// hungSend is how long a send that the end of the tick cut off must have
+// run to count as failed.  Every send takes seconds, so the mail path hangs,
+// and without the count no check would show that nothing goes out.
+const hungSend = 30 * time.Second
+
 // countingMailer counts the sends and their failures for the health
 // check, and the mails the rate fuse held back.  Mail that wasn't
 // attempted doesn't count: a .onion recipient without mail.tor_socks, a
-// mail that failed the checks, a send cut off by the end of the tick.
+// mail that failed the checks, a send cut off soon after it began.
 type countingMailer struct {
 	m   mailout.Mailer
 	w   *health.Window
@@ -92,11 +97,13 @@ type countingMailer struct {
 }
 
 func (c countingMailer) Send(ctx context.Context, m mailout.Mail) error {
+	start := c.now()
 	err := c.m.Send(ctx, m)
+	cutOff := err != nil && ctx.Err() != nil && (c.now().Sub(start) < hungSend || errors.Is(ctx.Err(), context.Canceled))
 	switch {
 	case errors.Is(err, mailout.ErrRateLimited):
 		c.w.Limited(c.now())
-	case errors.Is(err, mailout.ErrOnionWithoutTor) || errors.Is(err, mailout.ErrInvalid) || err != nil && ctx.Err() != nil:
+	case errors.Is(err, mailout.ErrOnionWithoutTor) || errors.Is(err, mailout.ErrInvalid) || cutOff:
 	default:
 		c.w.Add(c.now(), err != nil)
 	}

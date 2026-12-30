@@ -166,6 +166,24 @@ func TestHealthSendFailures(t *testing.T) {
 	h.wantCheck("send_failures", health.Crit, "all 4 sends failed")
 }
 
+// TestHealthHungSends: with a sendmail command that hangs, the first send of
+// every tick lasts until the tick is over.  That is a failure; a send that
+// began just before the end isn't.
+func TestHealthHungSends(t *testing.T) {
+	h, _, _ := healthHarness(t)
+	h.d.tickBudget = 10 * time.Millisecond
+	h.mailer.block = true
+	for range 3 {
+		h.command("sendpings")
+	}
+	h.wantCheck("send_failures", health.OK, "0 of 0 sends failed")
+	h.mailer.stop = func() { h.clock.Advance(5 * time.Minute) }
+	for range 3 {
+		h.command("sendpings")
+	}
+	h.wantCheck("send_failures", health.Crit, "all 3 sends failed")
+}
+
 func TestHealthBounces(t *testing.T) {
 	h, _, _ := healthHarness(t)
 	h.wantCheck("bounces", health.OK, "none")
