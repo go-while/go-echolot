@@ -398,7 +398,7 @@ state_dir/
 - Mail: process → persist → *then* unlink the Maildir file. A crash reprocesses mail, and every handler is idempotent:
   - a duplicate `done` is ignored, as in `E:Storage/File.pm:582-587`;
   - key/conf replies with a non-newer token time are ignored (`E:Storage/File.pm:1289-1292, 1355-1358`).
-- Pings: `out` is appended **before** encoding/sending, and `abort` after a local failure. A crash in between counts as one lost ping, which is rare. Echolot counts *every* local failure as a loss (§2.1-8).
+- Pings: `out` is appended **before** encoding/sending, and `abort` after a local failure. A crash in between counts as one lost ping, which is rare; so does a restart before the next daily compaction when the `abort` couldn't be written. Echolot counts *every* local failure as a loss (§2.1-8).
 
 ### 5.4 Locking
 

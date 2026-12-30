@@ -447,11 +447,9 @@ func (s *Store) PingAborted(id uint64, reason string) error {
 		return nil
 	}
 	ev := abortEvent(&Ping{ID: id, Err: reason})
-	if err := s.appendEvents(ev); err != nil {
-		return err
-	}
-	s.pings.apply(ev)
-	return nil
+	err := s.appendEvents(ev)
+	s.pings.apply(ev) // in any case: it never left, and Compact writes it later
+	return err
 }
 
 // Pings returns the pings to addr sent after since, all keys together

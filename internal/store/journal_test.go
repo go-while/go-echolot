@@ -242,6 +242,31 @@ func TestJournalWriteFails(t *testing.T) {
 	}
 }
 
+// TestAbortWriteFails: a ping that couldn't be sent doesn't count, also when
+// that can't be written; the daily compaction writes it.
+func TestAbortWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	p, _ := s.NewPing("a@example.org", "k", false, t0)
+	c, _ := s.AddChainPing(ChainPing{A: "a@example.org", B: "b@example.org", KeyA: "k", KeyB: "k", Sent: t0})
+	journalWrite = func(*os.File, []byte) (int, error) { return 0, errors.New("disk full") }
+	err, cerr := s.PingAborted(p.ID, "x"), s.ChainPingAborted(c.ID, "x")
+	journalWrite = (*os.File).Write
+	if err == nil || cerr == nil {
+		t.Errorf("%v, %v", err, cerr)
+	}
+	for range 2 {
+		out, _ := s.Pings("a@example.org", time.Time{})
+		if cs := s.ChainPings(time.Time{}); len(out) != 0 || len(cs) > 0 && cs[0].Status != PingAborted {
+			t.Errorf("%+v %+v", out, cs)
+		}
+		if err := errors.Join(s.Compact(t0.Add(-time.Hour)), s.CompactChains(t0.Add(-time.Hour)), s.Close()); err != nil {
+			t.Fatal(err)
+		}
+		s = open(t, dir)
+	}
+}
+
 func TestCompact(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
