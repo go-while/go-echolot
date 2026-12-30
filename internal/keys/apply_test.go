@@ -2,6 +2,7 @@ package keys
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,19 +214,23 @@ func TestKnownKey(t *testing.T) {
 		t.Errorf("90 min: %+v", k)
 	}
 
-	// version and caps follow yamn's config
-	apply(st, rem.Address, seen.Add(3*time.Hour), "yamn yamn@mixmin.net "+id+" 4:0.2.8 M 2026-10-18 2026-10-23")
-	if k.Version != "4:0.2.8" || k.Caps != "M" || k.State != store.KeyStateActive {
-		t.Errorf("update: %+v", k)
+	// another version, caps or dates: stored once a second reply says so
+	next := "yamn yamn@mixmin.net " + id + " 4:0.2.8 M 2026-10-18 2026-10-24"
+	for _, m := range []int{100, 129} { // not 30 min apart
+		res = apply(st, rem.Address, seen.Add(time.Duration(m)*time.Minute), next)
+		if !hasResult(res, id, Quarantined, "waiting for a second reply") || k.Version != "4:0.2.7" || k.Caps != "E" ||
+			k.Expires != date("2026-10-23") || !k.LastSeen.Equal(seen.Add(90*time.Minute)) {
+			t.Errorf("%d min: %v %+v", m, res, k)
+		}
 	}
-	// dates never change
-	res = apply(st, rem.Address, seen.Add(4*time.Hour), "yamn yamn@mixmin.net "+id+" 4:0.2.8 M 2026-10-18 2026-10-30")
-	if !hasResult(res, id, Rejected, "differ") || k.Expires != date("2026-10-23") {
-		t.Errorf("dates: %v %+v", res, k)
+	res = apply(st, rem.Address, seen.Add(130*time.Minute), next)
+	if !hasResult(res, id, Seen, "") || k.Version != "4:0.2.8" || k.Caps != "M" || k.Expires != date("2026-10-24") ||
+		k.State != store.KeyStateActive {
+		t.Errorf("update: %v %+v", res, k)
 	}
 	// the same key under another nick: a nick change; the key isn't touched
 	last := k.LastSeen
-	res = apply(st, rem.Address, seen.Add(5*time.Hour), "mixmin yamn@mixmin.net "+id+" 4:0.2.8 M 2026-10-18 2026-10-23")
+	res = apply(st, rem.Address, seen.Add(5*time.Hour), "mixmin yamn@mixmin.net "+id+" 4:0.2.8 M 2026-10-18 2026-10-24")
 	if !hasResult(res, id, Quarantined, "not the pinned nick") || k.Nick != "yamn" || !k.LastSeen.Equal(last) ||
 		findPending(st, rem.Address, store.PendingNickChange, "mixmin") == nil {
 		t.Errorf("nick: %v %+v %v", res, k, st.Pending)
@@ -235,6 +240,39 @@ func TestKnownKey(t *testing.T) {
 	res = apply(st, rem.Address, seen.Add(6*time.Hour), yamnLine)
 	if !hasResult(res, id, Rejected, "by the operator") || k.State != store.KeyStateRejected || !k.LastSeen.Equal(seen.Add(6*time.Hour)) {
 		t.Errorf("rejected: %v %+v", res, k)
+	}
+}
+
+// TestForgedLine: the keyid covers only the public key, so whoever saw a
+// request can list a key with other dates and caps.  One such reply doesn't
+// last, also when it is the first to list the remailer's next key.
+func TestForgedLine(t *testing.T) {
+	const forged = "yamn yamn@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 M 2026-10-22 2026-10-23"
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	first := now.Add(-5 * time.Hour)
+	apply(st, rem.Address, first, forged)
+	k := rem.Keys[pk(yamnNext).KeyID]
+	for i, want := range []string{"2026-10-23", "2026-10-23", "2026-11-05"} { // the second is a replay
+		apply(st, rem.Address, first.Add(time.Duration(i)*30*time.Minute), yamnNext)
+		if i == 1 {
+			apply(st, rem.Address, first, forged) // sent again
+		}
+		if k.Expires != date(want) {
+			t.Errorf("reply %d: expires %s, want %s", i, k.Expires, want)
+		}
+	}
+	if k.Caps != "E" || k.State != store.KeyStateActive || len(st.Pending) != 0 {
+		t.Errorf("%+v, pending %v", k, st.Pending)
+	}
+
+	// later: the remailer's own reply to the same request takes it back
+	for i := range 4 {
+		tok := now.Add(time.Duration(i-4) * 30 * time.Minute)
+		apply(st, rem.Address, tok, forged)
+		if apply(st, rem.Address, tok, yamnNext); k.Expires != date("2026-11-05") || k.Caps != "E" || !k.LastSeen.Equal(tok) {
+			t.Errorf("request %d: %+v", i, k)
+		}
 	}
 }
 
@@ -382,18 +420,25 @@ func TestStatusRestore(t *testing.T) {
 			t.Errorf("%s: %s ttl %d", tc.from, rem.Status, rem.TTL)
 		}
 	}
-	// a replay isn't a sign of life, nor is a known key with other dates or
-	// another nick: those don't move LastSeen, so a replay looks the same
+	// a known key with another version is one, but its replay isn't
 	st := pinned(now.Add(-3 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
+	rem.Status, rem.TTL = store.StatusTTLTimeout, 0
+	const upgraded = "yamn yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.8 E 2026-10-18 2026-10-23"
+	if apply(st, rem.Address, now.Add(-time.Hour), upgraded); rem.Status != store.StatusActive || rem.TTL != store.DefaultTTL {
+		t.Errorf("another version: %+v", rem)
+	}
+	// nor is any other replay, or a known key with another nick: that
+	// doesn't move LastSeen, so a replay looks the same
 	rem.Status, rem.TTL = store.StatusTTLTimeout, 0
 	for name, r := range map[string]struct {
 		tok  time.Time
 		line string
 	}{
-		"replay": {now.Add(-3 * time.Hour), yamnLine},
-		"dates":  {now, "yamn yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.7 E 2026-10-18 2026-10-24"},
-		"nick":   {now, "mixmin yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.7 E 2026-10-18 2026-10-23"},
+		"replay":          {now.Add(-3 * time.Hour), yamnLine},
+		"version, replay": {now.Add(-time.Hour), upgraded},
+		"version, soon":   {now.Add(-time.Hour + time.Minute), upgraded},
+		"nick":            {now, "mixmin yamn@mixmin.net 47c15db37d0d840b1f5ad4274384be22 4:0.2.7 E 2026-10-18 2026-10-23"},
 	} {
 		apply(st, rem.Address, r.tok, r.line)
 		if rem.Status != store.StatusTTLTimeout || rem.TTL != 0 {
@@ -659,6 +704,46 @@ func TestApplyConfReply(t *testing.T) {
 	}
 	if ApplyConfReply(st, rem, nil, now, now, now, cfg) != nil {
 		t.Error("nil conf")
+	}
+}
+
+// TestForgedConf: whoever saw a request can answer it with other options,
+// such as "testing", which hides a remailer.  They are stored once a second
+// reply says the same, with none in between that says what is stored.
+func TestForgedConf(t *testing.T) {
+	st := newState()
+	rem := st.Remailers["yamn4@mixmin.net"]
+	listed, hidden := conf("yamn4", rem.Address), conf("yamn4", rem.Address)
+	hidden.Caps = strings.Replace(hidden.Caps, "middle", "middle testing", 1)
+	for i, r := range []struct {
+		conf *replies.ConfReply
+		min  int    // token time
+		want string // caps stored after it
+	}{
+		{listed, 0, listed.Caps}, // the first conf
+		{hidden, 60, listed.Caps},
+		{listed, 60, listed.Caps}, // the remailer's own reply to that request
+		{hidden, 120, listed.Caps},
+		{hidden, 120, listed.Caps}, // sent again
+		{hidden, 149, listed.Caps}, // not 30 min apart
+		{hidden, 150, hidden.Caps},
+		{listed, 180, hidden.Caps},
+		{listed, 210, listed.Caps},
+	} {
+		tok := now.Add(time.Duration(r.min-300) * time.Minute)
+		res := ApplyConfReply(st, rem, r.conf, tok, tok, now, cfg)
+		if rem.Conf.Caps != r.want || hasResult(res, "", Accepted, "conf") != (r.conf.Caps == r.want) {
+			t.Errorf("reply %d: %v, stored %s", i, res, rem.Conf.Caps)
+		}
+	}
+	// A remailer that comes back with other options is alive at once, but
+	// not from the same reply again.
+	for i, want := range []string{store.StatusActive, store.StatusTTLTimeout} {
+		rem.Status = store.StatusTTLTimeout
+		ApplyConfReply(st, rem, hidden, now, now, now, cfg)
+		if rem.Status != want || rem.Conf.Caps != listed.Caps {
+			t.Errorf("back, reply %d: %s, stored %s", i, rem.Status, rem.Conf.Caps)
+		}
 	}
 }
 

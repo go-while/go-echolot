@@ -209,12 +209,6 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		r.add(k.KeyID, Ignored, "replay: token time not after last seen %s", k.LastSeen.Format(time.RFC3339))
 		return false
 	}
-	// the dates come from the secret key and never change; name, address,
-	// version and caps come from yamn's config and may
-	if k.Created != pk.Created || k.Expires != pk.Expires {
-		r.add(k.KeyID, Rejected, "dates %s %s differ from the stored %s %s", pk.Created, pk.Expires, k.Created, k.Expires)
-		return false
-	}
 	if k.State == store.KeyStateRejected {
 		r.seen(k)
 		r.add(k.KeyID, Rejected, "key rejected by the operator")
@@ -238,9 +232,23 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		}
 		return seen // else LastSeen stays, and a replay would look alive too
 	}
+	// The keyid covers only the public key: whoever saw a request can list
+	// it with any dates, version and caps.  So another line than the stored
+	// one counts when a second reply says the same.
+	if line := pk.String(); line != keyLine(pk.Nick, k) && (k.NewLine != line || r.tok.Before(k.NewLineAt.Add(SightingGap))) {
+		r.add(k.KeyID, Quarantined, "not the stored line, waiting for a second reply: %s", line)
+		if k.NewLine == line || !r.tok.After(k.NewLineAt) {
+			return false // a replay would look alive too
+		}
+		k.NewLine, k.NewLineAt = line, r.tok
+		return true
+	}
+	if !r.tok.Before(k.NewLineAt) {
+		k.NewLine, k.NewLineAt = "", time.Time{}
+	}
 	r.pin(pk.Nick)
 	r.seen(k)
-	k.Nick, k.Address, k.Version, k.Caps = pk.Nick, pk.Address, pk.Version, pk.Caps
+	k.Nick, k.Address, k.Version, k.Caps, k.Created, k.Expires = pk.Nick, pk.Address, pk.Version, pk.Caps, pk.Created, pk.Expires
 	if k.State == store.KeyStateReplaced {
 		// Listed again: the remailer may still have it.  Whoever saw a
 		// request can say so too, so it must be proven anew.
@@ -259,6 +267,12 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 	}
 	r.add(k.KeyID, Seen, "")
 	return true
+}
+
+// keyLine is what is stored for k, as a line under nick.
+func keyLine(nick string, k *store.Key) string {
+	return replies.SummaryLine{Nick: nick, Address: k.Address, KeyID: k.KeyID,
+		Version: k.Version, Caps: k.Caps, Created: k.Created, Expires: k.Expires}.String()
 }
 
 // seen records a sighting of k: one per token at least SightingGap after
@@ -454,9 +468,10 @@ func (r *reply) addDropped() {
 	}
 }
 
-// conf stores conf and reports whether it did.  One for another address
-// changes nothing: the remailer is its address, and a new one is a new
-// remailer, for the operator to add.  Another nick is quarantined.
+// conf stores conf, or remembers it as NewConf, and reports whether it did.
+// One for another address changes nothing: the remailer is its address, and
+// a new one is a new remailer, for the operator to add.  Another nick is
+// quarantined.
 func (r *reply) conf(conf *replies.ConfReply) bool {
 	rem := r.rem
 	if !SameAddress(conf.Address, rem.Address) {
@@ -476,6 +491,18 @@ func (r *reply) conf(conf *replies.ConfReply) bool {
 	c := &store.Conf{Nick: conf.Nick, Type: conf.Type, Caps: conf.Caps, LastUpdate: r.tok, Received: r.received}
 	if rem.Conf != nil {
 		c.DontExpire = rem.Conf.DontExpire
+		// As for a key line: other caps count when a second reply says the same.
+		if n := rem.NewConf; c.Caps != rem.Conf.Caps && (n == nil || n.Caps != c.Caps || r.tok.Before(n.LastUpdate.Add(SightingGap))) {
+			r.add("", Quarantined, "conf: not the stored options, waiting for a second reply: %s", c.Caps)
+			if n != nil && (n.Caps == c.Caps || !r.tok.After(n.LastUpdate)) {
+				return false // a replay would look alive too
+			}
+			rem.NewConf = c
+			return true
+		}
+	}
+	if rem.NewConf != nil && !r.tok.Before(rem.NewConf.LastUpdate) {
+		rem.NewConf = nil
 	}
 	rem.Conf = c
 	r.add("", Accepted, "conf")

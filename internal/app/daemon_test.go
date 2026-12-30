@@ -501,6 +501,58 @@ func TestSystemdNotify(t *testing.T) {
 	}
 }
 
+// TestNewConf: after a conf with other options, which waits for a second one,
+// the conf is asked for once more, 30 minutes after the first request or as
+// soon as the daemon has read the reply.  Only the daily request counts for
+// the TTL.
+func TestNewConf(t *testing.T) {
+	for read, asked := range map[time.Duration]time.Duration{0: 30 * time.Minute, 47 * time.Minute: 50 * time.Minute} {
+		h := newHarness(t, false)
+		h.command("add", "yamn4@mixmin.net", "yamn4")
+		h.ticks(e2eStart, read)
+		h.st.Update(func(st *store.State) error {
+			st.Remailers["yamn4@mixmin.net"].NewConf = &store.Conf{LastUpdate: e2eStart}
+			return nil
+		})
+		tick := h.cfg.Schedule.Tick
+		from := (read + tick - 1).Truncate(tick)
+		h.ticks(e2eStart.Add(from), 24*time.Hour-from)
+		n, soon, ttl := 0, 0, 0
+		for _, m := range h.mailer.take() {
+			if bytes.Contains(m.Data, []byte("\nSubject: remailer-conf\n")) {
+				n++
+				msg, _ := mail.ReadMessage(bytes.NewReader(m.Data))
+				if tok, err := h.d.minter.Verify(msg.Header.Get("From"), h.clock.Now()); err == nil && tok.Time.Equal(e2eStart.Add(asked)) {
+					soon++
+				}
+			}
+		}
+		h.st.View(func(st *store.State) { ttl = st.Remailers["yamn4@mixmin.net"].TTL })
+		if n != 2 || soon != 1 || ttl != store.DefaultTTL-1 {
+			t.Errorf("reply read after %s: %d conf requests, %d after %s, TTL %d", read, n, soon, asked, ttl)
+		}
+		// Once, too, if the tick is over when the mail is out.
+		h.st.Update(func(st *store.State) error {
+			st.Remailers["yamn4@mixmin.net"].NewConf = &store.Conf{LastUpdate: e2eStart}
+			return nil
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		for i := range 24 {
+			h.d.Requests(ctx, h.clock.Now().Add(time.Duration(i)*tick), nil, false)
+		}
+		n = 0
+		for _, m := range h.mailer.take() {
+			if bytes.Contains(m.Data, []byte("\nSubject: remailer-conf\n")) {
+				n++
+			}
+		}
+		if n == 0 || n > 2 { // the daily one may be due as well
+			t.Errorf("tick over: %d conf requests", n)
+		}
+	}
+}
+
 // TestCommandBatch: with a relay that doesn't answer, the watchdog is fed
 // after each queued command, and those not started when the daemon stops
 // stay queued.
