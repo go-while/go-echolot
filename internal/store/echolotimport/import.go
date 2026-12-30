@@ -327,7 +327,7 @@ func importPings(st *store.Store, dir, addr, keyid, stats string, now time.Time,
 				v[i], err = strconv.ParseInt(fs[i], 10, 64)
 				ok = err == nil && v[i] >= 0
 			}
-			if !ok || v[0] == 0 {
+			if !ok || v[0] == 0 || v[0] > now.Unix() {
 				rep.problem("%s.%s:%d: bad line %q", stats, ext, n, bounded(sc.Text()))
 				continue
 			}
@@ -340,7 +340,7 @@ func importPings(st *store.Store, dir, addr, keyid, stats string, now time.Time,
 	read("done", 2)
 	read("out", 1)
 	slices.SortStableFunc(ps, func(a, b ping) int { return cmp.Compare(a.sent, b.sent) })
-	var proven time.Time
+	var proven, answered time.Time
 	for _, p := range ps {
 		sent := time.Unix(p.sent, 0).UTC()
 		if !p.done && now.Sub(sent) < outMinAge {
@@ -360,6 +360,7 @@ func importPings(st *store.Store, dir, addr, keyid, stats string, now time.Time,
 			return err
 		}
 		rep.Done++
+		answered = sent
 		if proven.IsZero() || back.Before(proven) {
 			proven = back
 		}
@@ -370,6 +371,7 @@ func importPings(st *store.Store, dir, addr, keyid, stats string, now time.Time,
 	return st.Update(func(s *store.State) error {
 		if k := s.Remailers[addr].Keys[keyid]; k != nil {
 			keys.SetProven(k, proven)
+			k.AnsweredAt = answered
 		}
 		return nil
 	})

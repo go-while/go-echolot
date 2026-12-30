@@ -293,7 +293,7 @@ func TestRotationAfterUnprovenKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := pinned(now.Add(-3 * time.Hour))
 			rem := st.Remailers["yamn@mixmin.net"]
-			rem.Keys["47c15db37d0d840b1f5ad4274384be22"].ProvenAt = now.Add(-3 * time.Hour)
+			SetProven(rem.Keys["47c15db37d0d840b1f5ad4274384be22"], now.Add(-3*time.Hour))
 			if res := apply(st, "yamn@mixmin.net", now.Add(-2*time.Hour), fake); !hasResult(res, pk(fake).KeyID, Rotation, "") {
 				t.Fatalf("fake key: %v", res)
 			}
@@ -511,7 +511,8 @@ func TestKeysBounded(t *testing.T) {
 }
 
 // TestKeysBoundedKeeps: a flood on a newer token pushes out unproven keys,
-// but not the current key, proven or not, nor keys the operator rejected.
+// but not the current key, proven or not, nor keys the operator rejected or
+// that have expired, which take up no place.
 func TestKeysBoundedKeeps(t *testing.T) {
 	for _, proven := range []bool{true, false} {
 		st := pinned(now.Add(-6 * time.Hour))
@@ -530,12 +531,120 @@ func TestKeysBoundedKeeps(t *testing.T) {
 		for i := range 4 {
 			apply(st, rem.Address, now.Add(time.Duration(i-5)*time.Hour), keyLines(rem.Address, "2026-10-17", 1+100*i, 50)...)
 		}
-		if rem.Keys[cur.KeyID] != cur || rem.Keys[rej.KeyID] != rej || len(rem.Keys) != MaxKeys+1 {
+		if rem.Keys[cur.KeyID] != cur || rem.Keys[rej.KeyID] != rej || rem.Keys[old.KeyID] != old || len(rem.Keys) != MaxKeys+2 {
 			t.Errorf("proven %v: %v", proven, rem.Keys)
 		}
-		if rem.Keys[old.KeyID] != nil {
-			t.Errorf("proven %v: the expired key is still there", proven)
+	}
+}
+
+// TestKeysBoundedListed: a new key takes the place of one that isn't listed
+// any more, not of the remailer's next key, which came first but still is.
+func TestKeysBoundedListed(t *testing.T) {
+	st := pinned(now.Add(-6 * time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	apply(st, rem.Address, now.Add(-5*time.Hour), yamnNext)
+	apply(st, rem.Address, now.Add(-4*time.Hour), keyLines(rem.Address, "2026-10-22", 1, MaxKeys-2)...)
+	apply(st, rem.Address, now.Add(-3*time.Hour), yamnNext)
+	apply(st, rem.Address, now.Add(-2*time.Hour), keyLines(rem.Address, "2026-10-22", 100, 1)...)
+	if rem.Keys[pk(yamnNext).KeyID] == nil || len(rem.Keys) != MaxKeys {
+		t.Errorf("%v", rem.Keys)
+	}
+}
+
+// TestKeysBoundedOld: old keys that somebody lists with new dates don't keep
+// out the next one, nor add to the pings, and the oldest one goes.
+func TestKeysBoundedOld(t *testing.T) {
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+	for i, l := range keyLines(rem.Address, "2026-10-20", 1, 2*MaxKeys) {
+		k := key(l, now.Add(-time.Hour), store.KeyStateActive)
+		k.FirstSeen = now.Add(-time.Duration(i+1) * 24 * time.Hour)
+		SetProven(k, k.FirstSeen)
+		rem.Keys[k.KeyID] = k
+	}
+	oldest := pk(keyLines(rem.Address, "2026-10-20", 2*MaxKeys, 1)[0]).KeyID
+	if apply(st, rem.Address, now, yamnNext); rem.Keys[oldest] != nil || len(rem.Keys) != 2*MaxKeys+1 {
+		t.Errorf("%d keys, the oldest one: %v", len(rem.Keys), rem.Keys[oldest])
+	}
+	if k := rem.Keys[pk(yamnNext).KeyID]; k == nil || k.State != store.KeyStateActive {
+		t.Errorf("the next key: %+v", k)
+	}
+	if ks := Pingable(rem, now, cfg.Retention); len(ks) != 2*MaxKeys || ks[0].KeyID != pk(yamnNext).KeyID || ks[1].KeyID != pk(yamnLine).KeyID {
+		t.Errorf("%d pinged: %v", len(ks), ks)
+	}
+}
+
+// TestOldKeyListedAgain: whoever lists a remailer's old key again, weeks later
+// and with new dates, doesn't get it published instead of the current one, nor
+// does it stand against the next one.
+func TestOldKeyListedAgain(t *testing.T) {
+	day := 24 * time.Hour
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	old := rem.Keys[pk(yamnLine).KeyID]
+	apply(st, rem.Address, now, yamnNext)
+	cur := rem.Keys[pk(yamnNext).KeyID]
+	SetProven(old, now)
+	SetProven(cur, now)
+	later := now.Add(12 * day)
+	Expire(st, later, cfg)
+	for h := range 2 { // two replies say the same
+		at := later.Add(time.Duration(h) * time.Hour)
+		applyAt(st, rem.Address, at, at, strings.Replace(yamnLine, "2026-10-18 2026-10-23", "2026-11-02 2027-11-02", 1))
+	}
+	old.AnsweredAt, cur.AnsweredAt = later, later // yamn still answers pings to it
+	if k := Publishable(rem, later, true); k != cur || !Valid(old, later) {
+		t.Errorf("published %+v, the old one is %+v", k, old)
+	}
+	expired := now.Add(15 * day) // the current key; the old one still answers
+	const next = "yamn yamn@mixmin.net ffff0d2c3b4a59687766554433221100 4:0.2.7 E 2026-11-06 2026-11-20"
+	if res := applyAt(st, rem.Address, expired, expired, next); !hasResult(res, pk(next).KeyID, Accepted, "no valid key") {
+		t.Errorf("the next key: %v", res)
+	}
+}
+
+func TestRotationBase(t *testing.T) {
+	old := key(strings.Replace(yamnLine, "2026-10-23", "2027-10-23", 1), now.Add(-20*24*time.Hour), store.KeyStateActive)
+	expired := key(victorLine, now.Add(-10*24*time.Hour), store.KeyStateActive)
+	expired.Expires = date("2026-10-21")
+	cur := key(yamnNext, now, store.KeyStateActive)
+	for _, k := range []*store.Key{old, expired, cur} {
+		k.Address = "yamn@mixmin.net"
+		k.Nick = "yamn"
+	}
+	SetProven(old, now)
+	SetProven(expired, now)
+	for _, tc := range []struct {
+		name         string
+		keys         []*store.Key
+		requireProof bool
+		want         *store.Key
+	}{
+		{"an older one still valid", []*store.Key{old, expired}, true, nil},
+		{"a newer one, not proven", []*store.Key{old, expired, cur}, true, nil},
+		{"proof not required", []*store.Key{old, expired, cur}, false, cur},
+		{"none expired", []*store.Key{old}, true, old},
+	} {
+		rem := &store.Remailer{Address: "yamn@mixmin.net", Nick: "yamn", Keys: map[string]*store.Key{}}
+		for _, k := range tc.keys {
+			rem.Keys[k.KeyID] = k
 		}
+		if k := rotationBase(rem, now, tc.requireProof); k != tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, k, tc.want)
+		}
+	}
+}
+
+// TestExpiredKeyListedAgain: an expired key that no ping has proven counts as
+// a new one, so a too early expiry date from somebody else doesn't stick.
+func TestExpiredKeyListedAgain(t *testing.T) {
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	apply(st, rem.Address, now, strings.Replace(yamnNext, "2026-11-05", "2026-10-23", 1))
+	at := now.Add(36 * time.Hour)
+	if applyAt(st, rem.Address, at, at, yamnNext); rem.Keys[pk(yamnNext).KeyID].Expires != date("2026-11-05") {
+		t.Errorf("%+v", rem.Keys[pk(yamnNext).KeyID])
 	}
 }
 
@@ -562,7 +671,7 @@ func TestKeysBoundedReplacing(t *testing.T) {
 	st := pinned(now.Add(-6 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
 	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
-	old := key("yamn yamn@mixmin.net 00000000000000000000000000abcdef 4:0.2.7 E 2026-10-01 2026-10-20", now.Add(-6*time.Hour), store.KeyStateActive)
+	old := key("yamn yamn@mixmin.net 00000000000000000000000000abcdef 4:0.2.7 E 2026-10-01 2026-11-01", now.Add(-6*time.Hour), store.KeyStateActive)
 	rem.Keys[old.KeyID] = old
 	st.Pending = []store.PendingChange{{Address: rem.Address, Kind: store.PendingKeyChange, Old: old.KeyID, New: pk(yamnLine).KeyID, Since: now}}
 	apply(st, rem.Address, now.Add(-time.Hour), keyLines(rem.Address, "2026-10-17", 1, 50)...)

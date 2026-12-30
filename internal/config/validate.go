@@ -92,7 +92,9 @@ func (c *Config) Validate() error {
 
 	k := c.Keys
 	check(k.Retention > 0 && k.Retention <= 30*24*time.Hour,
-		"keys.retention must be more than 0 and at most 720h (keys go 30 days after they were last seen), not %s", k.Retention)
+		"keys.retention must be more than 0 and at most 720h (keys go 50 days after they were last seen), not %s", k.Retention)
+	check(c.Schedule.PingInterval <= 12*time.Hour,
+		"schedule.ping_interval must be at most 12h: a key that doesn't answer pings for 24h isn't published while another one does")
 	check(c.Schedule.ConfRequestInterval <= ConfMaxAge/2,
 		"schedule.conf_request_interval must be at most %s: requests can be nearly two intervals apart and a conf expires after %s",
 		formatDuration(ConfMaxAge/2), formatDuration(ConfMaxAge))

@@ -177,11 +177,17 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 	// The proof is applied whether or not the done is new: after a crash
 	// between the two writes, the mail comes again and must still prove
 	// the key.  SetProven keeps the first time.
-	var proven bool
+	var proven, changed bool
 	err = d.st.Update(func(st *store.State) error {
 		if r := st.Remailers[p.Addr]; r != nil {
 			if k := r.Keys[p.KeyID]; k != nil {
+				now := d.clock.Now()
+				chosen := keys.Publishable(r, now, d.cfg.Keys.RequireProof)
+				if p.Sent.After(k.AnsweredAt) {
+					k.AnsweredAt = p.Sent
+				}
 				proven = keys.SetProven(k, received)
+				changed = keys.Publishable(r, now, d.cfg.Keys.RequireProof) != chosen
 			}
 		}
 		return nil
@@ -200,6 +206,8 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 	}
 	if proven {
 		d.log.Info("key proven: a ping to it came back", "remailer", p.Addr, "keyid", p.KeyID)
+	}
+	if proven || changed {
 		d.loop.Trigger(jobPubring)
 	}
 	return nil
@@ -228,7 +236,7 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 				continue
 			}
 			ks := maps.Clone(r.Keys)
-			rems = append(rems, rem{r.Conf.Nick, r.Address, r.Conf.Caps, r.ShowIt, d.countedPing(ks)})
+			rems = append(rems, rem{r.Conf.Nick, r.Address, r.Conf.Caps, r.ShowIt, d.countedPing(ks, at)})
 		}
 	})
 	var rows []output.Row
@@ -293,12 +301,13 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 
 // countedPing returns which pings of a remailer with keys ks count in its
 // stats (§13 questions 3 and 18): those whose key was published when they
-// were sent (Ping.Counted, decided then).  Pings of keys that are gone
-// still count (the 12-day history outlives keys) unless
-// compat.drop_pings_with_key restores Echolot's behaviour.
-func (d *Daemon) countedPing(ks map[string]*store.Key) func(store.Ping) bool {
+// were sent (Ping.Counted, decided then), whatever became of the key.  With
+// compat.drop_pings_with_key, as in Echolot, not those whose key wasn't
+// listed for keys.retention.
+func (d *Daemon) countedPing(ks map[string]*store.Key, at time.Time) func(store.Ping) bool {
 	return func(p store.Ping) bool {
-		return p.Counted && (ks[p.KeyID] != nil || !d.cfg.Compat.DropPingsWithKey)
+		k := ks[p.KeyID]
+		return p.Counted && (!d.cfg.Compat.DropPingsWithKey || k != nil && at.Sub(k.LastSeen) <= d.cfg.Keys.Retention)
 	}
 }
 

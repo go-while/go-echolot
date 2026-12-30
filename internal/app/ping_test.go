@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/mailout"
 	"github.com/go-while/go-echolot/internal/pinger"
 	"github.com/go-while/go-echolot/internal/replies"
@@ -47,7 +48,7 @@ func pingHarness(t *testing.T) (*harness, string, string) {
 				Caps: k.pk.Caps, Created: k.pk.Created, Expires: k.pk.Expires, PK: store.PublicKey(k.pk.PK),
 				LastSeen: h.clock.Now(), State: k.state}
 		}
-		r.Keys[real.KeyID].ProvenAt = h.clock.Now().Add(-time.Hour)
+		keys.SetProven(r.Keys[real.KeyID], h.clock.Now().Add(-time.Hour))
 		return nil
 	})
 	return h, real.KeyID, forged.KeyID
@@ -71,10 +72,19 @@ func TestPingCounted(t *testing.T) {
 	h.st.Update(func(st *store.State) error { delete(st.Remailers["yamn@virebent.art"].Keys, forged); return nil })
 	var ks map[string]*store.Key
 	h.st.View(func(st *store.State) { ks = st.Remailers["yamn@virebent.art"].Keys })
-	counted := h.d.countedPing(ks)
+	counted := h.d.countedPing(ks, h.clock.Now())
 	for _, p := range out {
 		if counted(p) != (p.KeyID == real) {
 			t.Errorf("after deleting the forged key, ping to %s counted %v", p.KeyID, counted(p))
+		}
+	}
+	h.d.cfg.Compat.DropPingsWithKey = true
+	for _, day := range []time.Duration{5, 6} { // Echolot would have deleted the key
+		at := h.clock.Now().Add(day * 24 * time.Hour)
+		for _, p := range out {
+			if got := h.d.countedPing(ks, at)(p); got != (p.KeyID == real && day == 5) {
+				t.Errorf("drop_pings_with_key, after %d days: ping to %s counted %v", day, p.KeyID, got)
+			}
 		}
 	}
 }
@@ -85,7 +95,8 @@ func TestPingCountedOldKey(t *testing.T) {
 	h, _, next := pingHarness(t)
 	h.st.Update(func(st *store.State) error {
 		k := st.Remailers["yamn@virebent.art"].Keys[next]
-		k.State, k.ProvenAt, k.LastSeen = store.KeyStateActive, h.clock.Now(), h.clock.Now().Add(time.Minute)
+		k.State, k.LastSeen = store.KeyStateActive, h.clock.Now().Add(time.Minute)
+		keys.SetProven(k, h.clock.Now())
 		return nil
 	})
 	h.command("sendpings")
@@ -97,6 +108,25 @@ func TestPingCountedOldKey(t *testing.T) {
 		if p.Counted != (p.KeyID == next) {
 			t.Errorf("ping to %s: counted %v, want only those to %s", p.KeyID, p.Counted, next)
 		}
+	}
+}
+
+// TestAnswerRebuilds: a key that answers again after a long silence gets into
+// the keyring with the next debounced build, not only with the hourly one.
+func TestAnswerRebuilds(t *testing.T) {
+	h, real, _ := pingHarness(t)
+	h.st.Update(func(st *store.State) error {
+		st.Remailers["yamn@virebent.art"].Keys[real].AnsweredAt = h.clock.Now().Add(-6 * 24 * time.Hour)
+		return nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	builds := 0
+	h.d.loop.Debounced(jobPubring, 0, func(context.Context, time.Time) { builds++ })
+	h.d.loop.Every("end", time.Minute, func(context.Context, time.Time) { cancel() })
+	h.receive(h.ping("yamn@virebent.art", real))
+	h.clock.Advance(time.Minute)
+	if err := h.d.loop.Run(ctx); err != nil || builds != 1 {
+		t.Errorf("%d builds, %v\n%s", builds, err, h.log)
 	}
 }
 
@@ -161,6 +191,55 @@ func TestProofAfterCrash(t *testing.T) {
 			t.Errorf("key not proven after the mail came again\n%s", h.log)
 		}
 	})
+}
+
+// ping returns a ping to a key of addr, sent now, as it comes back.
+func (h *harness) ping(addr, keyid string) string {
+	p, _ := h.st.AddPing(store.Ping{Addr: addr, KeyID: keyid, Sent: h.clock.Now()})
+	sealed, err := pinger.Seal(&h.d.macKey, &h.d.boxKey, pinger.Body{Remailer: addr, Type: pinger.TypeMix,
+		KeyID: keyid, Sent: p.Sent, ID: p.ID}, 64, rand.Reader)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	to, _ := h.d.minter.Address(token.Token{Kind: token.KindPing, Time: p.Sent})
+	return string(pinger.Mail(to, "", false, sealed))
+}
+
+// receive handles mail a minute from now.
+func (h *harness) receive(mail string) {
+	h.clock.Advance(time.Minute)
+	h.deliver(mail)
+	h.d.ScanMail(context.Background())
+}
+
+// TestSilentKeyNotPublished: the remailer's newest key isn't published any
+// more a day after the last ping that it answered, if an older one does.
+func TestSilentKeyNotPublished(t *testing.T) {
+	const addr = "yamn@virebent.art"
+	h, old, next := pingHarness(t)
+	h.st.Update(func(st *store.State) error {
+		k := st.Remailers[addr].Keys[next]
+		k.State, k.FirstSeen = store.KeyStateActive, h.clock.Now()
+		return nil
+	})
+	check := func(when, want string) {
+		t.Helper()
+		h.st.View(func(st *store.State) {
+			if k := keys.Publishable(st.Remailers[addr], h.clock.Now(), true); k == nil || k.KeyID != want {
+				t.Errorf("%s: published %+v, want %s\n%s", when, k, want, h.log)
+			}
+		})
+	}
+	last := h.ping(addr, next)
+	h.receive(h.ping(addr, next))
+	check("the newest one answers", next)
+	h.clock.Advance(24*time.Hour - time.Minute)
+	h.receive(h.ping(addr, old))
+	check("a day later only the old one", old)
+	h.receive(last) // it was a day on its way
+	check("a late answer", old)
+	h.receive(h.ping(addr, next))
+	check("it answers again", next)
 }
 
 // TestFromlines: a ping that comes back records the exit's From header

@@ -120,6 +120,7 @@ func TestHealthKeys(t *testing.T) {
 	h.clock.Jump(exp.Add(-12 * time.Hour).Sub(h.clock.Now()))
 	h.st.Update(func(st *store.State) error {
 		st.Remailers["yamn@virebent.art"].Keys[forged].Expires = st.Remailers["yamn@virebent.art"].Keys[real].Expires.AddDays(-1)
+		st.Remailers["yamn@virebent.art"].Keys[real].AnsweredAt = h.clock.Now()
 		return nil
 	})
 	h.wantCheck("keys", health.Warn, "victor (expires ")

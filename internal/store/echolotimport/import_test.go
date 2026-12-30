@@ -70,11 +70,11 @@ func echolotDir(t *testing.T) (Options, map[string]replies.ParsedKey) {
 	data, _ := json.Marshal(md)
 	os.WriteFile(filepath.Join(dir, "metadata.json"), data, 0o600)
 
-	// Ping files: yamn has 3 done, 1 old out (a loss), 1 young out (dropped).
+	// Ping files: yamn has 3 done, 1 from the future (a bad line), 1 old out (a loss), 1 young out (dropped).
 	y := ks["yamn"]
 	base := filepath.Join(dir, y.Address+".mix."+y.KeyID[:4]+".1792000000.123_4")
 	n := now.Unix()
-	os.WriteFile(base+".done", []byte(fmt.Sprintf("%d 600\n%d 1200\n%d 300\nnot a line\n", n-3*86400, n-2*86400, n-86400)), 0o600)
+	os.WriteFile(base+".done", []byte(fmt.Sprintf("%d 600\n%d 1200\n%d 300\n%d 60\nnot a line\n", n-3*86400, n-2*86400, n-86400, n+86400)), 0o600)
 	os.WriteFile(base+".out", []byte(fmt.Sprintf("%d\n%d\n", n-2*86400, n-3600)), 0o600)
 
 	// Chain pings, as Echolot keeps them (.out has every one sent):
@@ -135,7 +135,7 @@ func TestImport(t *testing.T) {
 		}
 		k := y.Keys[ks["yamn"].KeyID]
 		first := now.Add(-3*24*time.Hour + 600*time.Second)
-		if k == nil || k.State != store.KeyStateActive || !k.ProvenAt.Equal(first) || k.LastSeen.Unix() != 1792600000 {
+		if k == nil || k.State != store.KeyStateActive || !k.ProvenAt.Equal(first) || !k.AnsweredAt.Equal(now.Add(-24*time.Hour)) || k.LastSeen.Unix() != 1792600000 {
 			t.Errorf("yamn key: %+v", k)
 		}
 		v := s.Remailers["yamn@virebent.art"]

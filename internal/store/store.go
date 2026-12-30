@@ -185,6 +185,7 @@ func (s *Store) restore() {
 		panic("store: can't read back state written before: " + err.Error())
 	}
 	s.state = st
+	setAnswered(st, s.pings)
 }
 
 // Snapshot reads state.json of dir without the lock, for read-only
@@ -192,6 +193,9 @@ func (s *Store) restore() {
 // it consistent.  A missing state.json is an empty state.
 func Snapshot(dir string) (*State, error) {
 	st, _, err := readState(dir)
+	if err == nil {
+		setAnswered(st, nil)
+	}
 	return st, err
 }
 
@@ -235,6 +239,14 @@ func unmarshalState(data []byte) (*State, error) {
 	st.Pending = slices.DeleteFunc(st.Pending, func(pc PendingChange) bool {
 		return pc.Kind != PendingKeyChange && pc.Kind != PendingNickChange
 	})
+	// They had a state of its own for the old key of a key change.
+	for _, r := range st.Remailers {
+		for _, k := range r.Keys {
+			if k.State == "replaced" {
+				k.State = KeyStateActive
+			}
+		}
+	}
 	return st, nil
 }
 
@@ -293,7 +305,37 @@ func (s *Store) openJournal() error {
 		return err
 	}
 	s.pings, s.journal, s.jsize = ps, f, good
+	setAnswered(s.state, ps)
 	return nil
+}
+
+// setAnswered sets AnsweredAt of the proven keys that lack it, in a state
+// that an older version wrote: to the newest ping in ps that came back, or to
+// ProvenAt if there is none.
+func setAnswered(st *State, ps *pings) {
+	missing := map[[2]string]*Key{}
+	for addr, r := range st.Remailers {
+		for id, k := range r.Keys {
+			if k.AnsweredAt.IsZero() && !k.ProvenAt.IsZero() {
+				missing[[2]string{addr, id}] = k
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	if ps != nil {
+		for _, p := range ps.byID {
+			if k := missing[[2]string{p.Addr, p.KeyID}]; k != nil && p.Status == PingDone && p.Sent.After(k.AnsweredAt) {
+				k.AnsweredAt = p.Sent
+			}
+		}
+	}
+	for _, k := range missing {
+		if k.AnsweredAt.IsZero() {
+			k.AnsweredAt = k.ProvenAt
+		}
+	}
 }
 
 // journalFailed stops all writes to the journal: after a write that

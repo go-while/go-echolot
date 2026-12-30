@@ -312,6 +312,60 @@ func TestOldAddressChanges(t *testing.T) {
 	}
 }
 
+// TestOldKeyState: in the state file of an older version, a key can be
+// "replaced", and a proven one has no answered_at.
+func TestOldKeyState(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"version":1,"remailers":{"a@x.org":{"keys":{
+		"k1":{"last_seen":"2026-12-01T00:00:00Z","proven_at":"2026-11-20T00:00:00Z","state":"replaced"},
+		"k2":{"last_seen":"2026-12-02T00:00:00Z","proven_at":"0001-01-01T00:00:00Z","state":"active","replaces":"k1"}}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Snapshot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1, k2 := st.Remailers["a@x.org"].Keys["k1"], st.Remailers["a@x.org"].Keys["k2"]
+	if k1.State != KeyStateActive || !k1.AnsweredAt.Equal(k1.ProvenAt) || !k2.AnsweredAt.IsZero() {
+		t.Errorf("%+v %+v", k1, k2)
+	}
+}
+
+// TestAnsweredFromJournal: for the state file of a version without
+// answered_at, the pings that came back tell it, also after a failed update.
+// One that is there stays: the mail of a newer ping comes again.
+func TestAnsweredFromJournal(t *testing.T) {
+	dir := t.TempDir()
+	proven := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	s := open(t, dir)
+	for i, id := range []string{"k1", "k1", "k1", "k2"} { // the third one doesn't come back
+		p, err := s.NewPing("a@x.org", id, false, proven.Add(time.Duration(i)*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i != 2 {
+			s.PingDone(p.ID, p.Sent.Add(time.Minute), 60)
+		}
+	}
+	s.Close()
+	data := `{"version":1,"remailers":{"a@x.org":{"keys":{"k1":{"proven_at":"2026-11-21T00:00:00Z","state":"active"},
+		"k2":{"proven_at":"2026-11-20T00:00:00Z","answered_at":"2026-11-20T00:00:00Z","state":"active"}}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir)
+	for range 2 {
+		s.View(func(st *State) {
+			ks := st.Remailers["a@x.org"].Keys
+			if k1, k2 := ks["k1"], ks["k2"]; !k1.AnsweredAt.Equal(proven.Add(time.Hour)) || !k2.AnsweredAt.Equal(proven) {
+				t.Errorf("answered %s, %s", k1.AnsweredAt, k2.AnsweredAt)
+			}
+		})
+		s.Update(func(*State) error { return os.ErrInvalid })
+	}
+}
+
 // TestOpenRemovesTemps checks that Open removes the temporary file of a
 // write a crash interrupted.
 func TestOpenRemovesTemps(t *testing.T) {

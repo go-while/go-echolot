@@ -170,11 +170,19 @@ func TestPublishable(t *testing.T) {
 	proven := now.Add(-time.Hour)
 	mk := func(id, created, expires string, seen time.Time, state string, proven time.Time) *store.Key {
 		k := key("yamn yamn@mixmin.net "+id+" 4:0.2.7 E "+created+" "+expires, seen, state)
-		k.ProvenAt = proven
+		k.ProvenAt, k.AnsweredAt = proven, proven
 		return k
 	}
 	t0 := now.Add(-2 * time.Hour)
 	t1 := now.Add(-time.Hour)
+	listed := func(k *store.Key, last time.Time) *store.Key { // again
+		k.LastSeen = last
+		return k
+	}
+	answered := func(k *store.Key, before time.Duration) *store.Key {
+		k.AnsweredAt = now.Add(-before)
+		return k
+	}
 	const a, b = "aaaa0000000000000000000000000000", "bbbb0000000000000000000000000000"
 	for _, tc := range []struct {
 		name         string
@@ -182,9 +190,30 @@ func TestPublishable(t *testing.T) {
 		requireProof bool
 		want         string // keyid, "" = none
 	}{
-		{"last seen first", []*store.Key{
+		{"first listed last, whatever is listed later", []*store.Key{
 			mk(a, "2026-10-20", "2026-11-03", t1, "active", proven),
+			listed(mk(b, "2026-10-21", "2027-11-04", t0, "active", proven), now)}, true, a},
+		{"then last seen", []*store.Key{
+			listed(mk(a, "2026-10-20", "2026-11-03", t0, "active", proven), t1),
 			mk(b, "2026-10-21", "2026-11-04", t0, "active", proven)}, true, a},
+		{"silent for a day while another one answers", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t1, "active", proven), 25*time.Hour),
+			answered(mk(b, "2026-10-19", "2026-11-02", t0, "active", proven), time.Hour)}, true, b},
+		{"not that long yet", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t1, "active", proven), 25*time.Hour-time.Second),
+			answered(mk(b, "2026-10-19", "2026-11-02", t0, "active", proven), time.Hour)}, true, a},
+		{"silent for more than five days", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t1, "active", proven), 5*24*time.Hour+time.Second)}, true, ""},
+		{"silent for five days", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t1, "active", proven), 5*24*time.Hour)}, true, a},
+		{"silent for long, proof not required", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t1, "active", proven), 6*24*time.Hour)}, false, a},
+		{"never answered while another one does, proof not required", []*store.Key{
+			mk(a, "2026-10-20", "2026-11-03", now.Add(-26*time.Hour), "active", time.Time{}),
+			mk(b, "2026-10-19", "2026-11-02", now.Add(-30*time.Hour), "active", proven)}, false, b},
+		{"silent while one in quarantine answers", []*store.Key{
+			answered(mk(a, "2026-10-20", "2026-11-03", t0, "active", proven), 25*time.Hour),
+			answered(mk(b, "2026-10-21", "2026-11-04", t1, "quarantined", proven), time.Hour)}, true, a},
 		{"then created", []*store.Key{
 			mk(a, "2026-10-20", "2026-11-04", t1, "active", proven),
 			mk(b, "2026-10-21", "2026-11-03", t1, "active", proven)}, true, b},
@@ -199,16 +228,19 @@ func TestPublishable(t *testing.T) {
 			mk(b, "2026-10-19", "2026-11-03", t0, "active", proven)}, true, b},
 		{"proof not required", []*store.Key{
 			mk(a, "2026-10-20", "2026-11-03", t1, "active", time.Time{}),
-			mk(b, "2026-10-19", "2026-11-03", t0, "active", proven)}, false, a},
+			answered(mk(b, "2026-10-19", "2026-11-03", t0, "active", proven), time.Hour)}, false, a},
 		{"quarantined skipped", []*store.Key{
 			mk(a, "2026-10-20", "2026-11-03", t1, "quarantined", proven),
 			mk(b, "2026-10-19", "2026-11-03", t0, "active", proven)}, true, b},
 		{"expired skipped", []*store.Key{
 			mk(a, "2026-10-08", "2026-10-21", t1, "active", proven),
 			mk(b, "2026-10-19", "2026-11-03", t0, "active", proven)}, true, b},
+		{"silent for a day when another one expired", []*store.Key{
+			answered(mk(a, "2026-10-08", "2026-10-21", t1, "active", proven), 12*time.Hour),
+			answered(mk(b, "2026-10-19", "2026-11-03", t0, "active", proven), 36*time.Hour)}, true, ""},
 		{"none", []*store.Key{mk(a, "2026-10-20", "2026-11-03", t1, "rejected", proven)}, true, ""},
 	} {
-		rem := &store.Remailer{Address: "yamn@mixmin.net", Nick: "yamn", Keys: map[string]*store.Key{}}
+		rem := &store.Remailer{Address: "yamn@mixmin.net", Nick: "yamn", PingIt: true, Keys: map[string]*store.Key{}}
 		for _, k := range tc.keys {
 			rem.Keys[k.KeyID] = k
 		}
@@ -251,12 +283,17 @@ func TestPingable(t *testing.T) {
 	add("d0000000000000000000000000000000", "2026-10-21", now, store.KeyStateActive)           // expired
 	add("e0000000000000000000000000000000", "2026-11-05", now.Add(-ret), store.KeyStateActive) // just inside
 	add("f0000000000000000000000000000000", "2026-11-05", now.Add(-ret-time.Second), store.KeyStateActive)
+	add("10000000000000000000000000000000", "2026-11-05", now.Add(-2*ret), store.KeyStateActive) // not listed any more, but answers
+	rem.Keys["10000000000000000000000000000000"].AnsweredAt = now.Add(-AnswerMaxAge)
 	var got []string
 	for _, k := range Pingable(rem, now, ret) {
 		got = append(got, k.KeyID[:1])
 	}
-	if strings.Join(got, "") != "bae" {
-		t.Errorf("Pingable = %v, want b a e", got)
+	if strings.Join(got, "") != "bae1" {
+		t.Errorf("Pingable = %v, want b a e 1", got)
+	}
+	if ks := Pingable(rem, now, time.Minute); len(ks) != 2 || ks[1].KeyID[:1] != "1" { // a short retention
+		t.Errorf("Pingable = %v, want b 1", ks)
 	}
 }
 

@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -101,7 +102,8 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 	if pk.Nick == rem.Nick {
 		r.pin(pk.Nick) // it still calls itself that, whatever becomes of the key
 	}
-	if k := rem.Keys[pk.KeyID]; k != nil {
+	// An expired key that was never proven counts as a new one.
+	if k := rem.Keys[pk.KeyID]; k != nil && (k.State == store.KeyStateRejected || Proven(k) || Valid(k, r.now)) {
 		return r.knownKey(k, pk)
 	}
 
@@ -159,43 +161,59 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 }
 
 // room reports whether rem can store another key, and makes room for it if
-// needed: nearly every stored key is pinged, so without a limit one reply of
-// 1 MiB could use up mail.max_per_hour for all remailers.  With MaxKeys
-// held, the new key takes the place of an expired one, else of the unproven
-// one last seen longest ago, in a reply to an older request.  So one stolen
-// token, used again and again, can't keep out the remailer's next key for
-// longer than until the reply to a newer request.  The key that was current before this
-// reply stays, and the old keys of pending key changes: resolve looks at
-// when they were last seen.
+// needed: every valid key is pinged, so without a limit one reply of 1 MiB
+// could use up mail.max_per_hour for all remailers.  With MaxKeys held, the
+// new key takes the place of the unproven one last seen longest ago, in a
+// reply to an older request.  So one stolen token, used again and again,
+// can't keep out the remailer's next key for longer than until the reply to
+// a newer request.  The key that was current before this reply stays, and the
+// old keys of pending key changes: resolve looks at when they were last seen.
+// Proven keys older than the newest one don't count: they are kept only so
+// that they aren't taken for new ones, and somebody who lists them with new
+// dates mustn't keep out the next key.  With MaxKeys of them, the oldest goes
+// that isn't r.base or the old key of a pending change.
 func (r *reply) room() bool {
-	n := 0
-	var out *store.Key // the one to go
-	outExpired := false
+	n, old := 0, 0
+	var out, oldest *store.Key // the ones to go
+	newest := newestProven(r.rem)
 	for _, k := range r.rem.Keys {
-		if k.State == store.KeyStateRejected {
+		if k.State != store.KeyStateRejected && Proven(k) && older(k, newest) {
+			old++
+			if k != r.base && !r.replacing(k) && (oldest == nil || keyBefore(oldest, k) < 0) {
+				oldest = k
+			}
+			continue
+		}
+		if k.State == store.KeyStateRejected || !Valid(k, r.now) {
 			continue
 		}
 		n++
-		expired := !Valid(k, r.now)
-		if k == r.base || !expired && (Proven(k) || !k.LastSeen.Before(r.tok)) || r.replacing(k) {
+		if k == r.base || Proven(k) || !k.LastSeen.Before(r.tok) || r.replacing(k) {
 			continue
 		}
-		if out == nil || expired && !outExpired || expired == outExpired && keyBefore(out, k) < 0 {
-			out, outExpired = k, expired
+		if out == nil || cmp.Or(k.LastSeen.Compare(out.LastSeen), cmp.Compare(k.KeyID, out.KeyID)) < 0 {
+			out = k
 		}
 	}
-	if n < MaxKeys {
-		return true
+	if n >= MaxKeys {
+		if out == nil {
+			return false
+		}
+		r.drop(out, n)
 	}
-	if out == nil {
-		return false
+	if old >= MaxKeys && oldest != nil {
+		r.drop(oldest, old)
 	}
-	delete(r.rem.Keys, out.KeyID)
-	r.st.Pending = slices.DeleteFunc(r.st.Pending, func(pc store.PendingChange) bool {
-		return pc.Address == r.rem.Address && pc.Kind == store.PendingKeyChange && pc.New == out.KeyID
-	})
-	r.add(out.KeyID, Dropped, "makes room for a new key: %d keys held", n)
 	return true
+}
+
+// drop removes k, one of n keys, with its pending key change.
+func (r *reply) drop(k *store.Key, n int) {
+	delete(r.rem.Keys, k.KeyID)
+	r.st.Pending = slices.DeleteFunc(r.st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == r.rem.Address && pc.Kind == store.PendingKeyChange && pc.New == k.KeyID
+	})
+	r.add(k.KeyID, Dropped, "makes room for a new key: %d keys held", n)
 }
 
 // replacing reports whether a pending key change waits to replace k.
@@ -252,14 +270,6 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 	r.pin(pk.Nick)
 	r.seen(k)
 	k.Nick, k.Address, k.Version, k.Caps, k.Created, k.Expires = pk.Nick, pk.Address, pk.Version, pk.Caps, pk.Created, pk.Expires
-	if k.State == store.KeyStateReplaced {
-		// Listed again: the remailer may still have it.  Whoever saw a
-		// request can say so too, so it must be proven anew.
-		k.State = store.KeyStateActive
-		k.ProvenAt = time.Time{}
-		r.add(k.KeyID, Accepted, "replaced key listed again")
-		return true
-	}
 	if k.State == store.KeyStateQuarantined {
 		if activate(r.st, rem, k) {
 			r.add(k.KeyID, Accepted, "quarantine lifted")
@@ -318,9 +328,13 @@ func (r *reply) pin(nick string) {
 // the publishable key; before any key of rem was proven (a new remailer
 // whose first ping hasn't come back yet), Current.  An unproven key never
 // stands in for a proven one, so a forged key that got in as a rotation
-// can't hold back the next real key.
+// can't hold back the next real key.  Nor does an old key whose dates
+// somebody else made valid again, once a newer proven one has expired.
 func rotationBase(rem *store.Remailer, now time.Time, requireProof bool) *store.Key {
 	if k := Publishable(rem, now, requireProof); k != nil {
+		if newest := newestProven(rem); older(k, newest) && !Valid(newest, now) {
+			return nil
+		}
 		return k
 	}
 	for _, k := range rem.Keys {

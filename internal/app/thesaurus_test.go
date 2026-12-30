@@ -49,7 +49,7 @@ func TestWriteStatus(t *testing.T) {
 	r.Keys = map[string]*store.Key{"dd34d8b7f010229bb790a2402c9ffe65": {
 		KeyID: "dd34d8b7f010229bb790a2402c9ffe65", Nick: "victor", Address: "yamn@virebent.art",
 		Created: civil.Date{Year: 2026, Month: 10, Day: 17}, Expires: civil.Date{Year: 2026, Month: 10, Day: 31},
-		State: store.KeyStateActive, LastSeen: t0, ProvenAt: t0}}
+		State: store.KeyStateActive, LastSeen: t0, ProvenAt: t0, AnsweredAt: t0}}
 	st.Pending = []store.PendingChange{{Address: "yamn@virebent.art", Kind: "key", Old: "dd34", New: "ee45", Since: t0}}
 	st.Prospective = map[string][]store.Suggestion{"other@y.org": {{Reason: "supported by victor"}}}
 	var b bytes.Buffer
