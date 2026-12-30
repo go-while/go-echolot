@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,8 +41,8 @@ gamma        ???????????0  1:20    ???????????+   95.0%    M     T
 // key returns a pubring.mix header line and key block for name, with a
 // public key made from seed and its real keyid (blake2s-128), which
 // replies.ParseKey checks.
-func key(name string, seed byte) (line, keyid string) {
-	pk := bytes.Repeat([]byte{seed}, 32)
+func key(name string, seed uint16) (line, keyid string) {
+	pk := bytes.Repeat([]byte{byte(seed), byte(seed >> 8)}, 16)
 	sum := blake2s.Sum128(pk)
 	keyid = hex.EncodeToString(sum[:])
 	line = name + " " + name + "@x.org " + keyid + " 4:0.2 M 2026-10-25 2026-11-08\n\n" +
@@ -94,7 +95,7 @@ func TestParseMlist2(t *testing.T) {
 		t.Errorf("gamma %+v", r)
 	}
 	for _, bad := range []string{"no table\n", "-----\nalpha x :0 y 1%\n", "-----\nalpha x :03 y 100\n", "-----\nshort line\n",
-		"-----\nalpha x :03 y -1.0%\n", "-----\nalpha x :03 y NaN%\n", "-----\nalpha x :03 y 100.1%\n"} {
+		"-----\nal\x1b[2Jpha x :03 y 1%\n", "-----\nalpha x :03 y -1.0%\n", "-----\nalpha x :03 y NaN%\n", "-----\nalpha x :03 y 100.1%\n", "-----\n" + strings.Repeat("a", 33) + " x :03 y 1%\n"} {
 		if _, _, err := parseMlist2([]byte(bad)); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
@@ -104,7 +105,7 @@ func TestParseMlist2(t *testing.T) {
 			t.Errorf("%s: %v %v", s, d, err)
 		}
 	}
-	for _, s := range []string{"", "3", ":3", ":60", "-1:00", "a:00"} {
+	for _, s := range []string{"", "3", ":3", ":60", "-1:00", "a:00", "9000000000:00"} {
 		if _, err := parseLatency(s); err == nil {
 			t.Errorf("%q: no error", s)
 		}
@@ -177,6 +178,14 @@ func TestHTTP(t *testing.T) {
 		switch r.URL.Path {
 		case "/yamn/mlist2.txt":
 			w.Write([]byte(mlistB))
+		case "/esc/mlist2.txt":
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			fmt.Fprint(c, "HTTP/1.1 503 a\x1b[2Jb\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		default:
 			http.NotFound(w, r)
 		}
@@ -189,6 +198,50 @@ func TestHTTP(t *testing.T) {
 	}
 	if code := run([]string{dir(t, mlistA, ""), srv.URL + "/none/"}, nil, &out, &errb, time.Now()); code != 2 {
 		t.Errorf("404 mlist2.txt: exit %d", code)
+	}
+	errb.Reset() // the server's own text isn't printed: it could steer a terminal
+	if code := run([]string{dir(t, mlistA, ""), srv.URL + "/esc/"}, nil, &out, &errb, time.Now()); code != 2 || !strings.HasSuffix(errb.String(), ": 503 Service Unavailable\n") {
+		t.Errorf("503: exit %d, %q", code, errb.String())
+	}
+}
+
+// TestInventedKeys: a peer can list any number of keys, of our remailers
+// and others, new ones every hour.  Neither the state nor the report grows
+// with them, and our own keys are still recorded.
+func TestInventedKeys(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state.json")
+	alpha, _ := key("alpha", 1)
+	next, nextID := key("alpha", 2)
+	rows := &strings.Builder{}
+	for i := range 1000 {
+		fmt.Fprintf(rows, "x%d  ???????????0    :04   ???????????+   99.0%%\n", i)
+	}
+	theirs := strings.Replace(mlistB, "alpha  ", rows.String()+"alpha  ", 1)
+	var out, errb bytes.Buffer
+	for h := range 5 {
+		var pub strings.Builder
+		for i := range 1000 {
+			name := "alpha"
+			if i%2 == 1 {
+				name = fmt.Sprintf("x%d", i)
+			}
+			line, _ := key(name, uint16(1000*(h+1)+i))
+			pub.WriteString(line)
+		}
+		ours := pubring(alpha)
+		if h == 4 {
+			ours = pubring(next)
+		}
+		out.Reset()
+		run([]string{"-state", state, dir(t, mlistA, ours), dir(t, theirs, pub.String())}, nil, &out, &errb,
+			time.Date(2026, 10, 25, 12+h, 0, 0, 0, time.UTC))
+	}
+	b, err := os.ReadFile(state)
+	if n := strings.Count(string(b), `"last"`); err != nil || n > 9 || !strings.Contains(string(b), nextID) {
+		t.Errorf("%d keys recorded, %v", n, err)
+	}
+	if out.Len() > 4<<10 || !strings.Contains(out.String(), " and 980 more") {
+		t.Errorf("a report of %d bytes: %.2000s", out.Len(), out.String())
 	}
 }
 

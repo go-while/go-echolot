@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-while/go-echolot/internal/replies"
 )
 
 // noLatency is Echolot's "99:59", a remailer without returned pings.
@@ -64,15 +66,18 @@ func parseMlist2(data []byte) (time.Time, map[string]row, error) {
 func parseRow(line string) (string, row, error) {
 	f := strings.Fields(line)
 	if len(f) < 5 {
-		return "", row{}, fmt.Errorf("mlist2.txt: short line %q", line)
+		return "", row{}, fmt.Errorf("mlist2.txt: short line %.100q", line)
+	}
+	if !replies.ValidName(f[0]) || len(f[0]) > maxName {
+		return "", row{}, fmt.Errorf("mlist2.txt: bad name %.100q", f[0])
 	}
 	lat, err := parseLatency(f[2])
 	if err != nil {
-		return "", row{}, fmt.Errorf("mlist2.txt: %q: %w", line, err)
+		return "", row{}, fmt.Errorf("mlist2.txt: %.100q: %w", line, err)
 	}
 	up, err := strconv.ParseFloat(strings.TrimSuffix(f[4], "%"), 64)
 	if err != nil || !strings.HasSuffix(f[4], "%") || !(up >= 0 && up <= 100) {
-		return "", row{}, fmt.Errorf("mlist2.txt: %q: bad uptime %q", line, f[4])
+		return "", row{}, fmt.Errorf("mlist2.txt: %.100q: bad uptime %.20q", line, f[4])
 	}
 	return f[0], row{latency: lat, uptime: up, options: strings.Join(f[5:], " ")}, nil
 }
@@ -81,18 +86,18 @@ func parseRow(line string) (string, row, error) {
 func parseLatency(s string) (time.Duration, error) {
 	h, m, ok := strings.Cut(s, ":")
 	if !ok || len(m) != 2 {
-		return 0, fmt.Errorf("bad latency %q", s)
+		return 0, fmt.Errorf("bad latency %.20q", s)
 	}
 	hours := 0
 	if h != "" {
 		var err error
-		if hours, err = strconv.Atoi(h); err != nil || hours < 0 {
-			return 0, fmt.Errorf("bad latency %q", s)
+		if hours, err = strconv.Atoi(h); err != nil || hours < 0 || hours > 9999 {
+			return 0, fmt.Errorf("bad latency %.20q", s)
 		}
 	}
 	mins, err := strconv.Atoi(m)
 	if err != nil || mins < 0 || mins > 59 {
-		return 0, fmt.Errorf("bad latency %q", s)
+		return 0, fmt.Errorf("bad latency %.20q", s)
 	}
 	return time.Duration(hours)*time.Hour + time.Duration(mins)*time.Minute, nil
 }
