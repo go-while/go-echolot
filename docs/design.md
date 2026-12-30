@@ -1106,7 +1106,7 @@ Checks run every tick (`internal/health` has the thresholds, `internal/app/healt
 
 | Check (name) | warn | crit |
 |---|---|---|
-| Last good mailbox scan (`mailbox_scan`) | > 5 min | > 30 min |
+| Last good mailbox scan (`mailbox_scan`), or mail left over by every scan | > 5 min | > 30 min |
 | Ping replies received, any remailer (`ping_replies`) | a ping out for 3 h (or 1.5 × `ping_interval`) with no reply of any ping since | 6 h (or 3 × `ping_interval`), while ≥ 2 remailers are pingable (else warn) |
 | Outgoing send failures (`send_failures`) | > 10 % over 1 h, or any mail held back by `mail.max_per_hour` | 100 % over 1 h |
 | `mlist2.txt` Generated age (`mlist2_age`) | > 15 min (or 3 × `stats_interval`) | > 1 h (or 12 × `stats_interval`) |
@@ -1120,6 +1120,7 @@ Checks run every tick (`internal/health` has the thresholds, `internal/app/healt
 | Peers' key disagreement with us (`key_agreement`) | — (info) | — |
 
 Details:
+- **Mailbox scan.** A scan lists the mail, then handles it, oldest first; after 2 min it starts no other mail, and the rest waits for the next scan, within a minute. If every scan leaves mail behind, somebody sends more than the pinger can read: the replies among it come late, and their pings count as lost until then.
 - **Replies.** The clock starts at the oldest ping still out that was sent after the newest reply, so a pinger with nothing to ping stays ok. Pings sent before a start of `run` count from that start: the replies that waited in the Maildir are read within a minute. The start time is kept in `state.json` (`health.reply_clock`) and moves only when a reply came since the last start, so a daemon that restarts again and again still warns.
 - **Send failures** count every attempt to send a request or a ping, except those never attempted: a `.onion` recipient without `mail.tor_socks`, a mail that fails the checks, a send that the end of the tick cut off within its first 30 s. One that had run longer counts: with a `sendmail` that hangs, or a relay slow at every step, the first send of every tick lasts until its end. Fewer than 3 sends in the hour are too few to judge. Mails the rate fuse held back aren't failures, but any in the hour make the check warn: the network has outgrown `mail.max_per_hour`.
 - **mlist2.txt** is read back from `results_dir`: the check sees what clients get. A missing file is crit only once the stats should have been written.

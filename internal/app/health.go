@@ -52,6 +52,7 @@ type healthState struct {
 	mu          sync.Mutex
 	started     time.Time
 	lastScan    time.Time // the last good mailbox scan
+	behind      time.Time // since when every scan has left mail for the next one; zero: the last one didn't
 	selfTestErr error
 	selfTestRan time.Time
 	sends       health.Window
@@ -69,9 +70,15 @@ type healthState struct {
 	dailyAfter  time.Time // no daily mail before this: the last one failed
 }
 
-func (h *healthState) scanned(at time.Time) {
+func (h *healthState) scanned(at time.Time, left int) {
 	h.mu.Lock()
 	h.lastScan = at
+	switch {
+	case left == 0:
+		h.behind = time.Time{}
+	case h.behind.IsZero():
+		h.behind = at
+	}
 	h.mu.Unlock()
 }
 
@@ -174,7 +181,7 @@ func writeStatus(dir string, r *health.Report) error {
 func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	h := &d.health
 	h.mu.Lock()
-	started, lastScan, stErr, stRan := h.started, h.lastScan, h.selfTestErr, h.selfTestRan
+	started, lastScan, behind, stErr, stRan := h.started, h.lastScan, h.behind, h.selfTestErr, h.selfTestRan
 	h.mu.Unlock()
 
 	lastReply, waiting := d.st.ReplyStatus()
@@ -249,7 +256,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	})
 
 	checks := []health.Check{
-		health.Scan(lastScan, started, now),
+		health.Scan(lastScan, behind, started, now),
 		health.Replies(lastReply, waiting, pingable, d.cfg.Schedule.PingInterval, now),
 		health.Sends(sent, failed, limited),
 		health.Mlist2(gen, genErr, d.cfg.Schedule.StatsInterval, started, now),
