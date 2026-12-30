@@ -113,7 +113,7 @@ func TestSMTPReplies(t *testing.T) {
 		permanent  bool
 		op         string
 	}{
-		{"MAIL", "550 5.1.8 bad sender", true, "mail from"},
+		{"MAIL", "550 5.1.8 bad sender", false, "mail from"}, // our relay's trouble with us: no remailer's fault
 		{"RCPT", "550 5.1.1 no such user", true, "rcpt to " + testRcpt},
 		{"DATA", "554 5.6.0 no", true, "data"},
 		{"DOT", "552 5.3.4 too big", true, "data"},
