@@ -45,6 +45,7 @@ func TestWriteStatus(t *testing.T) {
 	run(t, st, "add", "yamn@virebent.art", "victor")
 	run(t, st, "add", "new@x.org")
 	r := st.Remailers["yamn@virebent.art"]
+	r.Conf = &store.Conf{Nick: r.Nick}
 	r.Keys = map[string]*store.Key{"dd34d8b7f010229bb790a2402c9ffe65": {
 		KeyID: "dd34d8b7f010229bb790a2402c9ffe65", Nick: "victor", Address: "yamn@virebent.art",
 		Created: civil.Date{Year: 2026, Month: 10, Day: 17}, Expires: civil.Date{Year: 2026, Month: 10, Day: 31},
@@ -72,5 +73,20 @@ func TestWriteStatus(t *testing.T) {
 	}
 	if err := WriteStatus(&b, st, t0, true, "nosuch@x.org"); err == nil {
 		t.Error("unknown address")
+	}
+	for _, tc := range []struct {
+		conf *store.Conf
+		show bool
+	}{
+		{nil, true},
+		{&store.Conf{Nick: "other"}, true},
+		{&store.Conf{Nick: r.Nick, Caps: "testing"}, true},
+		{r.Conf, false},
+	} {
+		r.Conf, r.ShowIt = tc.conf, tc.show
+		b.Reset()
+		if err := WriteStatus(&b, st, t0, true, r.Address); err != nil || strings.Contains(b.String(), "* key") {
+			t.Errorf("unlisted key with conf %+v, showit %t: %v\n%s", r.Conf, r.ShowIt, err, b.String())
+		}
 	}
 }

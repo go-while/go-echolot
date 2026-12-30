@@ -26,6 +26,7 @@ func WriteStatus(w io.Writer, st *store.State, now time.Time, requireProof bool,
 		}
 		addrs = []string{r.Address}
 	}
+	public := publicKeyIDs(st, now, requireProof)
 	for _, a := range addrs {
 		r := st.Remailers[a]
 		nick := r.Nick
@@ -37,12 +38,11 @@ func WriteStatus(w io.Writer, st *store.State, now time.Time, requireProof bool,
 		if r.Conf != nil {
 			ew.printf("  conf %s (asked %s)\n", r.Conf.Caps, r.Conf.LastUpdate.Format(time.RFC3339))
 		}
-		pub := keys.Publishable(r, now, requireProof)
 		ks := slices.Collect(maps.Values(r.Keys))
 		slices.SortFunc(ks, func(a, b *store.Key) int { return b.LastSeen.Compare(a.LastSeen) })
 		for _, k := range ks {
 			mark := " "
-			if pub != nil && k.KeyID == pub.KeyID {
+			if k.KeyID == public[canonical(r.Address)] {
 				mark = "*"
 			}
 			proven := "not proven"

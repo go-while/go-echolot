@@ -180,6 +180,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		bounces           map[string]time.Time
 		peers             = map[string]health.Peer{}
 		disagree, stale   []string
+		unfetched         []string
 	)
 	d.st.View(func(st *store.State) {
 		for _, r := range st.Remailers {
@@ -220,6 +221,10 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 						stale = append(stale, p.Name)
 						continue
 					}
+					if ps.KeysErr != "" {
+						unfetched = append(unfetched, p.Name)
+						continue
+					}
 					for _, k := range ps.Keys {
 						disagree = append(disagree, p.Name+": "+k)
 					}
@@ -250,7 +255,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		checks = append(checks, health.PeerCheck(p.Name, peers[p.Name], now))
 	}
 	if len(d.cfg.Peers) > 0 {
-		checks = append(checks, health.PeerKeys(disagree, stale))
+		checks = append(checks, health.PeerKeys(disagree, stale, unfetched))
 	}
 	return checks
 }
@@ -464,16 +469,22 @@ type peerResult struct {
 	keysErr   error
 }
 
+// publicKeyIDs maps each listed address to its key in the public keyring.
+func publicKeyIDs(st *store.State, at time.Time, requireProof bool) map[string]string {
+	public, _ := output.Keyrings(st, at, requireProof)
+	ids := make(map[string]string, len(public))
+	for _, k := range public {
+		ids[canonical(k.Address)] = k.KeyID
+	}
+	return ids
+}
+
 // CheckPeers fetches every peer's mlist2.txt and pubring.mix (design
 // §10.2), all at once, and keeps what they show.
 func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 	var ours map[string]string // address -> keyid of our public keyring
 	d.st.View(func(st *store.State) {
-		public, _ := output.Keyrings(st, at, d.cfg.Keys.RequireProof)
-		ours = map[string]string{}
-		for _, k := range public {
-			ours[canonical(k.Address)] = k.KeyID
-		}
+		ours = publicKeyIDs(st, at, d.cfg.Keys.RequireProof)
 	})
 	results := make([]peerResult, len(d.cfg.Peers))
 	var wg sync.WaitGroup

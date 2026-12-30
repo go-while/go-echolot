@@ -357,16 +357,20 @@ func PeerCheck(name string, p Peer, now time.Time) Check {
 }
 
 // PeerKeys reports the peers' key disagreements with our public keyring,
-// and the stale peers, whose old keys aren't compared.
+// and the peers whose keys aren't compared: the stale ones, whose keys may
+// be old too, and those whose pubring.mix wasn't fetched the last time.
 // It's information only: always ok.  (Not "peer_keys": that would be the
 // check of a [peer keys].)
-func PeerKeys(disagree, stale []string) Check {
+func PeerKeys(disagree, stale, unfetched []string) Check {
 	c := check("key_agreement", OK, "no disagreements")
 	if len(disagree) > 0 {
 		c.Detail = fmt.Sprintf("%d disagreements: %s", len(disagree), list(disagree))
 	}
 	if len(stale) > 0 {
 		c.Detail += "; not compared (stale): " + list(stale)
+	}
+	if len(unfetched) > 0 {
+		c.Detail += "; not compared (pubring.mix not fetched): " + list(unfetched)
 	}
 	return c
 }
