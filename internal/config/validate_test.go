@@ -38,6 +38,10 @@ func TestValidateOK(t *testing.T) {
 		},
 		"3 days": func(c *Config) { c.Stats.Days, c.Stats.Weights = 3, []float64{1, 0, 0} },
 		"slots":  func(c *Config) { c.Schedule.Tick, c.Schedule.PingInterval = 90*time.Second, 3*time.Minute },
+		"longest request intervals": func(c *Config) {
+			c.Schedule.ConfRequestInterval = 60 * time.Hour
+			c.Schedule.KeyRequestInterval, c.Keys.Retention = 72*time.Hour, 144*time.Hour
+		},
 	} {
 		c := valid(t)
 		edit(c)
@@ -71,8 +75,9 @@ func TestValidateErrors(t *testing.T) {
 		{func(c *Config) { c.Pinger.RecipientDelimiter = "" }, "pinger.recipient_delimiter must be"},
 		{func(c *Config) { c.Pinger.RecipientDelimiter = "=" }, "pinger.recipient_delimiter must be"},
 		{func(c *Config) { c.Pinger.OperatorAddress = "" }, "pinger.operator_address is required"},
-		{func(c *Config) { c.Pinger.OperatorAddress = "Remops <remops@example.org>" }, "pinger.operator_address must be a plain address"},
-		{func(c *Config) { c.Pinger.OperatorAddress = "remops" }, "pinger.operator_address must be a plain address"},
+		{func(c *Config) { c.Pinger.OperatorAddress = "Remops <remops@example.org>" }, "pinger.operator_address must be a plain"},
+		{func(c *Config) { c.Pinger.OperatorAddress = "remops" }, "pinger.operator_address must be a plain"},
+		{func(c *Config) { c.Pinger.OperatorAddress = "remöps@example.org" }, "pinger.operator_address must be a plain ASCII address"},
 
 		{func(c *Config) { c.Paths.StateDir = "var/lib/go-echolot" }, "paths.state_dir must be an absolute path"},
 		{func(c *Config) { c.Paths.Maildir = "" }, "paths.maildir is required"},
@@ -121,6 +126,9 @@ func TestValidateErrors(t *testing.T) {
 		}, "must divide a week"},
 		{func(c *Config) { c.Schedule.KeyRequestInterval = 0 }, "schedule.key_request_interval must be a multiple"},
 		{func(c *Config) { c.Schedule.ConfRequestInterval = -5 * time.Minute }, "schedule.conf_request_interval"},
+		{func(c *Config) { c.Schedule.ConfRequestInterval = 168 * time.Hour }, "schedule.conf_request_interval must be at most 60h"},
+		{func(c *Config) { c.Schedule.KeyRequestInterval = 168 * time.Hour }, "schedule.key_request_interval must be at most half"},
+		{func(c *Config) { c.Keys.Retention = 3 * time.Hour }, "schedule.key_request_interval must be at most half"},
 		{func(c *Config) { c.Schedule.HelpRequestInterval = time.Minute }, "schedule.help_request_interval"},
 		{func(c *Config) { c.Schedule.AdminkeyRequestInterval = 0 }, "schedule.adminkey_request_interval"},
 		{func(c *Config) { c.Schedule.StatsInterval = 0 }, "schedule.stats_interval must be more than 0"},

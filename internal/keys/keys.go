@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/go-while/go-echolot/internal/civil"
+	"github.com/go-while/go-echolot/internal/config"
 	"github.com/go-while/go-echolot/internal/replies"
 	"github.com/go-while/go-echolot/internal/store"
 )
@@ -32,7 +33,7 @@ const (
 	MaxValidity      = 400                 // days from created to expires
 	SightingGap      = 30 * time.Minute    // tokens closer than this count as one sighting
 	KeyMaxAge        = 30 * 24 * time.Hour // a key goes this long after LastSeen, whatever its dates
-	ConfMaxAge       = 5 * 24 * time.Hour  // E:Storage/File.pm:1589-1594
+	ConfMaxAge       = config.ConfMaxAge
 	SuggestionMaxAge = 5 * 24 * time.Hour  // E:Storage/File.pm:915-928
 	MaxSuggestions   = 256                 // addresses in State.Prospective
 	MaxKeys          = 8                   // keys stored per remailer, without those the operator rejected; yamn has 2 or 3
