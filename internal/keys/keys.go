@@ -166,6 +166,23 @@ func Current(rem *store.Remailer, now time.Time) *store.Key {
 	})
 }
 
+// age returns how old t is, without the pause in which the pinger didn't run:
+// that no answer came then says nothing about the remailer.
+func age(rem *store.Remailer, t, now time.Time) time.Duration {
+	d := now.Sub(t)
+	from, to := rem.PauseFrom, rem.PauseTo
+	if from.Before(t) {
+		from = t
+	}
+	if to.After(now) {
+		to = now
+	}
+	if to.After(from) {
+		d -= to.Sub(from)
+	}
+	return d
+}
+
 // Publishable returns the key to publish for rem, or nil (§8.4): the newest
 // one that is active, Valid, proven unless requireProof is off, with the
 // pinned nick and the remailer's address.  The last two hold anyway for
@@ -191,8 +208,8 @@ func Publishable(rem *store.Remailer, now time.Time, requireProof bool) *store.K
 		return k.State == store.KeyStateActive && Valid(k, now) &&
 			(Proven(k) || !requireProof) &&
 			k.Nick == rem.Nick && SameAddress(k.Address, rem.Address) &&
-			answered.Sub(since) < SilentAfter &&
-			(!requireProof || !rem.PingIt || now.Sub(k.AnsweredAt) <= AnswerMaxAge)
+			age(rem, since, now)-age(rem, answered, now) < SilentAfter &&
+			(!requireProof || !rem.PingIt || age(rem, k.AnsweredAt, now) <= AnswerMaxAge)
 	})
 }
 
@@ -213,7 +230,7 @@ func Pingable(rem *store.Remailer, now time.Time, retention time.Duration) []*st
 	var ks []*store.Key
 	for _, k := range rem.Keys {
 		if (k.State == store.KeyStateActive || k.State == store.KeyStateQuarantined) &&
-			Valid(k, now) && (!k.LastSeen.Before(now.Add(-retention)) || now.Sub(k.AnsweredAt) <= AnswerMaxAge) &&
+			Valid(k, now) && (!k.LastSeen.Before(now.Add(-retention)) || age(rem, k.AnsweredAt, now) <= AnswerMaxAge) &&
 			SameAddress(k.Address, rem.Address) {
 			ks = append(ks, k)
 		}

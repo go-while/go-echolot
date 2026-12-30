@@ -501,6 +501,18 @@ func (s *Store) ReplyStatus() (lastReply, waiting time.Time) {
 	return lastReply, waiting
 }
 
+// LastPing returns when the newest ping was sent (zero: none).
+func (s *Store) LastPing() (last time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.pings.byID {
+		if p.Sent.After(last) {
+			last = p.Sent
+		}
+	}
+	return last
+}
+
 // Ping returns ping id.
 func (s *Store) Ping(id uint64) (Ping, bool) {
 	s.mu.Lock()
