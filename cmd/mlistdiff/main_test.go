@@ -111,6 +111,21 @@ func TestParseMlist2(t *testing.T) {
 	}
 }
 
+func TestReportUptimeBound(t *testing.T) {
+	sideAt := func(up float64) *side {
+		return &side{rows: map[string]row{"alpha": {uptime: up}}}
+	}
+	for _, tc := range []struct {
+		ours, theirs float64
+		want         int
+	}{{64.4, 62.4, 0}, {62.4, 64.4, 0}, {64.5, 62.4, 1}} {
+		var out bytes.Buffer
+		if got := report(&out, sideAt(tc.ours), sideAt(tc.theirs), bounds{rel: 2}); got != tc.want {
+			t.Errorf("outside = %d, want %d\n%s", got, tc.want, out.String())
+		}
+	}
+}
+
 func TestReport(t *testing.T) {
 	alpha, _ := key("alpha", 1)
 	gamma1, g1 := key("gamma", 2)

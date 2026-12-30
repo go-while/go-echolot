@@ -223,7 +223,8 @@ func report(w io.Writer, ours, theirs *side, b bounds) int {
 			continue
 		}
 		mark := " "
-		dRel := o.uptime - t.uptime
+		// Compare at mlist2.txt's precision: 64.4 - 62.4 can exceed 2 in float64.
+		dRel := math.Round((o.uptime-t.uptime)*10) / 10
 		if math.Abs(dRel) > b.rel {
 			mark = "!"
 		}
