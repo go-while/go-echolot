@@ -122,6 +122,35 @@ func TestSpoolWhileRunning(t *testing.T) {
 	}
 }
 
+// TestApproveAsksConf: without a daemon too, an approved nick asks for the conf
+// that names it.  If mail isn't set up right, nothing is approved.
+func TestApproveAsksConf(t *testing.T) {
+	cfg, stateDir := testConfig(t)
+	sendmail, mails := filepath.Join(t.TempDir(), "sendmail"), filepath.Join(t.TempDir(), "mails")
+	os.WriteFile(sendmail, []byte("#!/bin/sh\ncat >> "+mails+"\n"), 0o755)
+	ini, _ := os.ReadFile(cfg)
+	os.WriteFile(cfg, fmt.Appendf(ini, "[mail]\nsendmail = %s\n", sendmail), 0o644)
+	runCmd("add", "--config", cfg, "yamn@virebent.art", "victor")
+	st, err := store.Open(stateDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Update(func(s *store.State) error {
+		s.Pending = []store.PendingChange{{Address: "yamn@virebent.art", Kind: store.PendingNickChange, Old: "victor", New: "victor2"}}
+		return nil
+	})
+	st.Close()
+	broken := filepath.Join(t.TempDir(), "config.ini")
+	os.WriteFile(broken, fmt.Appendf(ini, "[mail]\nmethod = smtp\nsmtp_relay = localhost\nusername = u\npassword_file = %s\n", mails), 0o644)
+	if code, out, errOut := runCmd("approve", "--config", broken, "yamn@virebent.art", "victor2"); code != 1 || !strings.Contains(errOut, mails) {
+		t.Errorf("without the password file: %d %q %q", code, out, errOut)
+	}
+	code, out, errOut := runCmd("approve", "--config", cfg, "yamn@virebent.art", "victor2")
+	if data, _ := os.ReadFile(mails); code != 0 || !strings.Contains(string(data), "remailer-conf") {
+		t.Errorf("%d %q %q, mails:\n%s", code, out, errOut, data)
+	}
+}
+
 // TestInterrupt: Ctrl-C ends a command that sends mail, and its sendmail.
 func TestInterrupt(t *testing.T) {
 	cfg, _ := testConfig(t)
