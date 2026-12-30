@@ -163,6 +163,7 @@ func TestParseSignatureErrors(t *testing.T) {
 		"bad sig":      join(lines[0], "AAAA", lines[2], lines[3]),
 		"bad global":   join(lines[0], lines[1], lines[2], "AAAA"),
 		"unknown alg":  join(lines[0], encodeB64(append([]byte("XX"), make([]byte, 72)...)), lines[2], lines[3]),
+		"legacy":       join(lines[0], encodeB64(append([]byte("Ed"), make([]byte, 72)...)), lines[2], lines[3]),
 		"too long":     bytes.Repeat([]byte("x"), maxSigFile+1),
 		"empty":        nil,
 	} {
@@ -236,6 +237,13 @@ func TestVerifyFile(t *testing.T) {
 	}
 	if tr, err := VerifyFile(p, "pubring.mix", data, sig, ts.Add(time.Hour)); !errors.Is(err, ErrExpired) || tr.File != "pubring.mix" {
 		t.Errorf("expired: %v", err)
+	}
+	// yamn refuses one that is more than 30 minutes ahead.
+	if _, err := VerifyFile(p, "pubring.mix", data, sig, ts.Add(-30*time.Minute)); err != nil {
+		t.Errorf("30 minutes ahead: %v", err)
+	}
+	if _, err := VerifyFile(p, "pubring.mix", data, sig, ts.Add(-31*time.Minute)); err == nil || !strings.Contains(err.Error(), "future") {
+		t.Errorf("31 minutes ahead: %v", err)
 	}
 	bad, _ := Sign(k, data, "not a contract", "")
 	if _, err := VerifyFile(p, "pubring.mix", data, bad, ts); err == nil {
@@ -400,13 +408,10 @@ func TestMinisignTool(t *testing.T) {
 	if mk.Public().String() != mp.String() {
 		t.Error("minisign's secret and public keys don't match here")
 	}
-	// A legacy (not prehashed) signature verifies too.
+	// A legacy (not prehashed) signature isn't accepted, as in yamn.
 	run(t, bin, "-S", "-l", "-s", msec, "-m", file, "-t", tr.String())
 	ms, _ = os.ReadFile(file + ".minisig")
-	if s, err := ParseSignature(ms); err != nil || s.Prehashed {
-		t.Fatalf("legacy signature: %+v, %v", s, err)
-	}
-	if _, err := VerifyFile(mp, "pubring.mix", data, ms, ts); err != nil {
+	if _, err := VerifyFile(mp, "pubring.mix", data, ms, ts); err == nil || !strings.Contains(err.Error(), "legacy") {
 		t.Errorf("legacy signature: %v", err)
 	}
 }

@@ -137,12 +137,18 @@ func ParseTrusted(s string) (Trusted, error) {
 var (
 	ErrWrongFile = errors.New("minisign: signature is for another file")
 	ErrExpired   = errors.New("minisign: signature expired")
+	ErrFuture    = errors.New("minisign: signature made too far in the future")
 )
+
+// maxSkew is how far a signature's time may be ahead of the clock, as in
+// yamn.
+const maxSkew = 30 * time.Minute
 
 // VerifyFile verifies a published file, as yamn does (design §9.5): p
 // signed data with sig, the trusted comment follows the contract, its
-// file is name, and it hasn't expired at now.  It returns the comment
-// also when the only error is ErrExpired.
+// file is name, it hasn't expired at now, and its time is at most maxSkew
+// after now.  It returns the comment also when the only error is one of the
+// time.
 func VerifyFile(p PublicKey, name string, data, sig []byte, now time.Time) (Trusted, error) {
 	c, err := Verify(p, data, sig)
 	if err != nil {
@@ -157,6 +163,9 @@ func VerifyFile(p PublicKey, name string, data, sig []byte, now time.Time) (Trus
 	}
 	if !now.Before(t.Expires) {
 		return t, fmt.Errorf("%w at %s", ErrExpired, t.Expires.Format(time.RFC3339))
+	}
+	if t.Timestamp.After(now.Add(maxSkew)) {
+		return t, fmt.Errorf("%w, at %s", ErrFuture, t.Timestamp.Format(time.RFC3339))
 	}
 	return t, nil
 }
