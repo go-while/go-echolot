@@ -26,7 +26,7 @@ import (
 
 // The algorithm tags of minisign's formats.
 var (
-	algEd     = []byte("Ed") // keys; legacy signatures over the file itself
+	algEd     = []byte("Ed") // keys; legacy signatures over the file itself, not accepted
 	algED     = []byte("ED") // signatures over BLAKE2b-512 of the file
 	kdfNone   = []byte{0, 0} // a secret key without a password
 	kdfScrypt = []byte("Sc")
@@ -226,9 +226,8 @@ func Sign(k *PrivateKey, data []byte, trusted, untrusted string) ([]byte, error)
 // Signature is a parsed signature file.
 type Signature struct {
 	Untrusted string
-	Prehashed bool // "ED"; false: the legacy "Ed", over the file itself
 	KeyID     KeyID
-	Sig       []byte // over the file, or its BLAKE2b-512
+	Sig       []byte // over the BLAKE2b-512 of the file
 	Trusted   string
 	Global    []byte // over Sig and Trusted
 }
@@ -261,8 +260,8 @@ func ParseSignature(data []byte) (*Signature, error) {
 	}
 	switch {
 	case bytes.Equal(sig[:2], algED):
-		s.Prehashed = true
 	case bytes.Equal(sig[:2], algEd):
+		return nil, errors.New("minisign: legacy signature (minisign -l), not accepted")
 	default:
 		return nil, fmt.Errorf("minisign: unknown signature algorithm %q", sig[:2])
 	}
@@ -288,8 +287,7 @@ func (s *Signature) VerifyComment(p PublicKey) error {
 }
 
 // Verify checks that p signed data with the signature file sig, and
-// returns its trusted comment.  Legacy signatures (minisign -l) are
-// accepted, as `minisign -V` does without -H.
+// returns its trusted comment.
 func Verify(p PublicKey, data, sig []byte) (trusted string, err error) {
 	s, err := ParseSignature(sig)
 	if err != nil {
@@ -298,12 +296,8 @@ func Verify(p PublicKey, data, sig []byte) (trusted string, err error) {
 	if s.KeyID != p.ID {
 		return "", ErrWrongKey
 	}
-	msg := data
-	if s.Prehashed {
-		h := blake2b.Sum512(data)
-		msg = h[:]
-	}
-	if !ed25519.Verify(p.Key, msg, s.Sig) {
+	h := blake2b.Sum512(data)
+	if !ed25519.Verify(p.Key, h[:], s.Sig) {
 		return "", ErrBadSignature
 	}
 	if err := s.VerifyComment(p); err != nil {

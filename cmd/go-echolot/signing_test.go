@@ -85,6 +85,7 @@ func TestSigningVerbs(t *testing.T) {
 		}
 	}
 	// buildkeys signs and publishes pinger.pub; verify finds it there.
+	now = time.Now // as buildkeys
 	if code, _, errOut := runCmd("buildkeys", "--config", cfg); code != 0 {
 		t.Fatalf("buildkeys: %d %q", code, errOut)
 	}
