@@ -91,6 +91,52 @@ func TestResolvePendingKey(t *testing.T) {
 	}
 }
 
+// TestChangeOver: a new key doesn't wait out the quarantine once nothing
+// makes it unexpected any more, whatever else is listed.
+func TestChangeOver(t *testing.T) {
+	const forged = "yamn yamn@mixmin.net fa4efa4efa4efa4efa4efa4efa4efa4e 4:0.2.7 E 2026-10-22 2027-10-22"
+	check := func(what string, st *store.State, at time.Time, id string, want Decision) {
+		t.Helper()
+		if res := ResolvePending(st, at, cfg); !hasResult(res, id, want, "") {
+			t.Errorf("%s: %v, want %s", what, res, want)
+		}
+	}
+	id := pk(yamnNext).KeyID
+
+	// Somebody listed the next key first, with a wrong created date.
+	st := pinned(now.Add(-6 * time.Hour))
+	apply(st, "yamn@mixmin.net", now.Add(-5*time.Hour), strings.Replace(yamnNext, "2026-10-22", "2026-10-01", 1))
+	apply(st, "yamn@mixmin.net", now.Add(-3*time.Hour), yamnLine, yamnNext)
+	check("created before the current key", st, now, id, Waiting)
+	apply(st, "yamn@mixmin.net", now.Add(-time.Hour), yamnLine, yamnNext)
+	check("the date was corrected by two replies", st, now, id, Applied)
+
+	// Only a key that never answered a ping stands against it.
+	st = newState()
+	rem := st.Remailers["yamn@mixmin.net"]
+	apply(st, rem.Address, now.Add(-3*time.Hour), forged)
+	apply(st, rem.Address, now.Add(-2*time.Hour), yamnNext)
+	check("not proven either", st, now, id, Waiting)
+	SetProven(rem.Keys[id], now)
+	apply(st, rem.Address, now.Add(-time.Hour), forged)
+	check("proven, the other one not", st, now, id, Applied)
+	if k := Publishable(rem, now, true); k == nil || k.KeyID != id {
+		t.Errorf("published %v", k)
+	}
+
+	// The old key, still listed, has less than 72 h left.
+	st = pinned(now.Add(-3 * time.Hour))
+	end := date("2026-10-31").End()
+	for _, at := range []time.Time{now, end.Add(-73 * time.Hour), end.Add(-72 * time.Hour)} {
+		applyAt(st, "yamn@virebent.art", at, at, victorLine, victorNext)
+		want := Waiting
+		if at.Equal(end.Add(-72 * time.Hour)) {
+			want = Applied
+		}
+		check("both listed, "+end.Sub(at).String()+" before the old one ends", st, at, victorNextID, want)
+	}
+}
+
 // TestResolvePendingNick: only the operator changes a nick, however often
 // and long replies ask for it.
 func TestResolvePendingNick(t *testing.T) {
