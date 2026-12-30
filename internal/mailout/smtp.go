@@ -123,11 +123,31 @@ func (s *smtpMailer) Send(ctx context.Context, m Mail) error {
 	return session(ctx, conn, s.addr, s.pol, s.o, m)
 }
 
+// maxReplies is the most a server may send in one session, TLS included.
+// net/smtp reads replies of any length, the first ones before STARTTLS.
+const maxReplies = 1 << 20
+
+// limitedConn fails reads after left bytes.
+type limitedConn struct {
+	net.Conn
+	left int
+}
+
+func (c *limitedConn) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, fmt.Errorf("the server sent more than %d bytes", maxReplies)
+	}
+	n, err := c.Conn.Read(p[:min(len(p), c.left)])
+	c.left -= n
+	return n, err
+}
+
 // session delivers m over conn and closes it.  Only a 5xx reply to RCPT or
 // DATA is permanent.  One refused recipient fails the whole mail;
 // go-echolot sends one recipient per mail.
 func session(ctx context.Context, conn net.Conn, addr string, p policy, o Options, m Mail) error {
 	defer conn.Close()
+	conn = &limitedConn{conn, maxReplies}
 	// Cancelling ctx unblocks whatever step is waiting.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
