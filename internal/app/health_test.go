@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -313,7 +315,7 @@ func TestHealthPeers(t *testing.T) {
 	h.d.CheckPeers(context.Background(), now)
 	h.wantCheck("peer_fresh", health.OK, "generated 1h ago")
 	h.wantCheck("peer_stale", health.Warn, "generated 7h ago")
-	h.wantCheck("peer_down", health.Warn, "never fetched: "+srv.URL+"/down/mlist2.txt: 404 Not Found")
+	h.wantCheck("peer_down", health.Warn, "never fetched: 404 Not Found")
 	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art ours "+real+", theirs "+forged+"; not compared (stale): stale, down")
 	if n := strings.Count(h.log.String(), "peer key disagreement"); n != 1 {
 		t.Errorf("%d disagreements logged, want fresh's only", n)
@@ -557,7 +559,7 @@ func TestPeerErrorText(t *testing.T) {
 	h.cfg.Peers = []config.Peer{{Name: "bad", Mlist2: srv.URL + "/mlist2.txt"}}
 	h.restart()
 	h.d.CheckPeers(context.Background(), h.clock.Now())
-	h.wantCheck("peer_bad", health.Warn, "503 ?]2;owned??? down")
+	h.wantCheck("peer_bad", health.Warn, "never fetched: 503 Service Unavailable")
 	if got := bounded(strings.Repeat("é", 150)); len(got) != 203 || !strings.HasSuffix(got, "é...") {
 		t.Errorf("cut: %d %q", len(got), got)
 	}
@@ -599,8 +601,62 @@ func TestHostilePeer(t *testing.T) {
 	h.d.CheckPeers(context.Background(), now)
 	h.wantCheck("peer_good", health.OK, "generated 1h ago")
 	h.wantCheck("peer_odd", health.Warn, "can't read the time")
-	h.wantCheck("peer_huge", health.Warn, "response headers exceeded")
+	h.wantCheck("peer_huge", health.Warn, "no usable answer")
 	if n := h.log.Len() - before; n > 8<<10 {
 		t.Errorf("%d bytes logged", n)
+	}
+}
+
+// TestPublicStatus: status.json is public.  It names a remailer the
+// published files don't list by its id only, and shows no local path and no
+// address of our network.
+func TestPublicStatus(t *testing.T) {
+	h, _, _ := healthHarness(t)
+	const hidden, keyid = "secret@example.org", "0123456789abcdef0123456789abcdef"
+	h.command("add", hidden, "stealth")
+	h.cfg.Peers = []config.Peer{{Name: "down", Mlist2: "http://127.0.0.1:1/mlist2.txt?key=hunter2"}, {Name: "lost", Mlist2: "http://peer.example/mlist2.txt"}}
+	h.restart()
+	h.d.httpClient = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "peer.example:80" {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: &net.DNSError{Name: "proxy.internal", Server: "10.9.8.7:53",
+				Err: "read udp 10.1.1.1:5->10.9.8.7:53: i/o timeout", IsTimeout: true}}
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}}
+	now, id := h.clock.Now(), 0
+	h.st.Update(func(st *store.State) error {
+		r := st.Remailers[hidden]
+		r.Conf = &store.Conf{Nick: "stealth", Caps: `$remailer{"stealth"} = "<secret@example.org> testing";`, LastUpdate: now}
+		id = r.ID
+		st.Pending = []store.PendingChange{
+			{Address: hidden, Kind: store.PendingNickChange, Old: "stealth", New: "stealth2", Since: now},
+			{Address: hidden, Kind: store.PendingKeyChange, New: keyid, Since: now},
+			{Address: "yamn@virebent.art", Kind: store.PendingNickChange, Old: "victor", New: "victor2", Since: now},
+		}
+		return nil
+	})
+	h.d.recordBounce(hidden, now)
+	h.d.recordBounce("yamn@virebent.art", now)
+	h.d.recordBounce("deleted1@example.org", now.Add(-25*time.Hour))
+	h.d.recordBounce("deleted2@example.org", now.Add(-2*time.Hour))
+	h.d.CheckPeers(context.Background(), now)
+	if err := os.MkdirAll(filepath.Join(h.cfg.Paths.ResultsDir, "mlist2.txt"), 0o755); err != nil { // can't be read
+		t.Fatal(err)
+	}
+	h.wantCheck("pending", health.Warn, fmt.Sprintf(": remailer id %d: nick, remailer id %[1]d: key, yamn@virebent.art: nick victor2", id))
+	for range 20 { // the newest bounce of a name counts, in any order
+		h.wantCheck("bounces", health.Warn, fmt.Sprintf("a deleted remailer, remailer id %d, yamn@virebent.art", id))
+	}
+	h.wantCheck("mlist2_age", health.OK, "mlist2.txt: is a directory") // not crit yet: just started
+	h.wantCheck("peer_down", health.Warn, "never fetched: no usable answer (the log has why)")
+	h.wantCheck("peer_lost", health.Warn, "never fetched: timed out")
+	b, err := h.d.Health(context.Background(), now).JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"secret", "stealth", keyid, h.dir, "127.0.0.1", "10.9.8.7", "10.1.1.1", "proxy.internal", "hunter2", "deleted1", "deleted2"} {
+		if bytes.Contains(b, []byte(s)) {
+			t.Errorf("%q in the public status:\n%s", s, b)
+		}
 	}
 }

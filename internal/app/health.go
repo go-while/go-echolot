@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -198,8 +199,10 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 		}
 		slices.Sort(expiring)
 		for _, p := range st.Pending {
-			if !p.Rejected {
-				pending = append(pending, fmt.Sprintf("%s: %s %s", p.Address, p.Kind, p.New))
+			if name, public := publicName(st, p.Address); !p.Rejected && public {
+				pending = append(pending, fmt.Sprintf("%s: %s %s", name, p.Kind, p.New))
+			} else if !p.Rejected {
+				pending = append(pending, name+": "+p.Kind)
 			}
 		}
 		// Pings sent before a restart count from it: the replies that
@@ -212,7 +215,12 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 			waiting = replyClock
 		}
 		if st.Health != nil {
-			bounces = maps.Clone(st.Health.Bounces)
+			bounces = map[string]time.Time{}
+			for addr, at := range st.Health.Bounces {
+				if name, _ := publicName(st, addr); at.After(bounces[name]) {
+					bounces[name] = at
+				}
+			}
 			for _, p := range d.cfg.Peers {
 				if ps := st.Health.Peers[p.Name]; ps != nil {
 					peer := health.Peer{Checked: ps.Checked, Generated: ps.Generated, Err: ps.Err}
@@ -260,6 +268,20 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	return checks
 }
 
+// publicName is how the status, which is public, names the remailer at
+// addr: by its address if the published files list it, else by its id, as
+// in `go-echolot status`.
+func publicName(st *store.State, addr string) (name string, public bool) {
+	r := find(st, addr)
+	switch {
+	case r == nil:
+		return "a deleted remailer", false
+	case r.Conf == nil || !output.ListIt(r.ShowIt, r.Conf.Caps):
+		return fmt.Sprintf("remailer id %d", r.ID), false
+	}
+	return addr, true
+}
+
 // hasSuccessor reports whether r has a key that can follow pk: active or
 // in quarantine, expiring later.
 func hasSuccessor(r *store.Remailer, pk replies.ParsedKey) bool {
@@ -279,7 +301,11 @@ func readGenerated(path string) (time.Time, error) {
 		return time.Time{}, errors.New("mlist2.txt not written yet")
 	}
 	if err != nil {
-		return time.Time{}, err
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err // without the path: the status is public
+		}
+		return time.Time{}, fmt.Errorf("mlist2.txt: %w", err)
 	}
 	t, err := health.ParseGenerated(data)
 	if err != nil {
@@ -510,7 +536,7 @@ func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 			ps.Checked = at.UTC()
 			ps.Err = ""
 			if res.err != nil {
-				ps.Err = bounded(res.err.Error())
+				ps.Err = publicError(res.err)
 			} else {
 				// Never later than now: a peer with a clock far ahead
 				// would stay ok however long it's down.
@@ -549,6 +575,20 @@ func (d *Daemon) CheckPeers(ctx context.Context, at time.Time) {
 			d.log.Info("peer key disagreement", "peer", p.Name, "key", k)
 		}
 	}
+}
+
+// publicError is why a fetch failed, for the status, which is public: an
+// error of the connection can name our own address, a proxy, a name server
+// or the whole URL.  The log has it.
+func publicError(err error) string {
+	var ne net.Error
+	switch {
+	case !errors.As(err, &ne): // what the peer answered
+		return bounded(err.Error())
+	case ne.Timeout():
+		return "timed out"
+	}
+	return "no usable answer (the log has why)"
 }
 
 // checkPeer fetches one peer's files.
@@ -598,14 +638,14 @@ func (d *Daemon) fetch(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		return nil, fmt.Errorf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPeerFile+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > maxPeerFile {
-		return nil, fmt.Errorf("%s: more than %d bytes", url, maxPeerFile)
+		return nil, fmt.Errorf("more than %d bytes", maxPeerFile)
 	}
 	return data, nil
 }
