@@ -170,7 +170,9 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 		received = d.clock.Now()
 	}
 	latency := max(int64(received.Sub(p.Sent)/time.Second), 0)
-	d.markSilence(d.clock.Now()) // it ends with this ping
+	if _, _, err := d.markSilence(d.clock.Now()); err != nil { // it may end with this ping
+		return err // try again: afterwards nothing shows how long it was
+	}
 	_, news, err := d.st.PingDone(p.ID, received, latency)
 	if err != nil {
 		return err // transient: try again
@@ -226,7 +228,10 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 // most likely our own mail doesn't work: the files stay as they are and get
 // old, instead of saying that every remailer fails.
 func (d *Daemon) BuildStats(at time.Time) (failed int) {
-	if last, silent := d.markSilence(at); silent {
+	if last, silent, err := d.markSilence(at); silent {
+		if err != nil {
+			d.log.Error("pause not saved", "err", err)
+		}
 		d.log.Warn("stats not written: no replies to any pings", "since", last)
 		return 1
 	}

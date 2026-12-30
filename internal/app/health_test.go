@@ -593,7 +593,23 @@ func TestSilence(t *testing.T) {
 			h.clock.Advance(time.Minute)
 			ping("bbb")
 			ping("ccc")
-			h.receive(h.ping("bbb@example.org", real))
+			mail := h.ping("bbb@example.org", real)
+			// While state.json can't be written, the ping waits.
+			state := filepath.Join(h.cfg.Paths.StateDir, "state.json")
+			os.Rename(state, state+".x")
+			os.Mkdir(state, 0o700)
+			last, _ := h.st.ReplyStatus()
+			h.receive(mail)
+			if now, _ := h.st.ReplyStatus(); !now.Equal(last) {
+				t.Errorf("sent %v: the ping counts, but the pause isn't saved", sent)
+			}
+			os.Remove(state)
+			os.Rename(state+".x", state)
+			h.clock.Advance(time.Minute)
+			h.d.ScanMail(context.Background())
+			if now, _ := h.st.ReplyStatus(); now.Equal(last) {
+				t.Errorf("sent %v: the ping is lost\n%s", sent, h.log)
+			}
 		}
 		for range 8 {
 			held = append(held, h.ping("yamn@virebent.art", real))
