@@ -309,6 +309,7 @@ type Remailer struct {
     Fetch, PingIt, ShowIt bool
     Added           time.Time
     Conf            *Conf
+    NewConf         *Conf            // one with other caps, from one reply so far (§9.2)
     Keys            map[string]*Key  // by keyid
 }
 type Conf struct {
@@ -326,6 +327,8 @@ type Key struct {
     Sightings         int
     ProvenAt          time.Time     // when the first ping encrypted to this key came back; zero = not yet (§9.2)
     State             string        // "active" | "quarantined" | "rejected"
+    NewLine           string        // another line for this key, from one reply so far (§9.2)
+    NewLineAt         time.Time     // its token time
 }
 type Ping struct {        // journal events: out / done / abort
     ID       uint64
@@ -861,7 +864,9 @@ A remailer that really lost its secring therefore becomes usable again after ≤
 
 **Conf address mismatch** (Echolot added it immediately, `E:Conf.pm:149-153`): the reply is logged (and kept in the thesaurus) but changes nothing about the remailer, and its supported list is ignored. A remailer is its address: the old one drops out when its pings stop coming back, and one that moved is a new remailer, for the operator to `delete` the old (which frees its nick) and `add` the new. Other addresses in a key reply become suggestions (§9.3). Following such a reply, even after a quarantine, would let someone who reads our requests take over a remailer's place in the keyring: their address gets the requests and pings, so their key would be proven.
 
-**Signs of life.** A reply restores the TTLs (§8.5) only if a replay of it can be told apart: a conf that is stored, a key line that is new or moves the key's `LastSeen`, and one with a nick the operator rejected, once per token. A conf with another address or nick doesn't, nor does a known key with other dates or, unless it waits in quarantine under that nick, with another nick.
+**One reply isn't enough.** The keyid covers only the public key, which the remailer sends to anyone. So whoever saw one of our requests can list a key, also a new one before the remailer does, with other dates, version or caps, or answer a conf request with other options, such as `testing`. A known key's line that differs from the stored one, and a conf whose caps line does, are therefore only remembered (`NewLine`, `NewConf`). They are stored when a second reply says the same on a token at least 30 min newer, and forgotten when one to the same or a later request says what is stored. For a conf, that reply is requested as soon as it can count, once, not with the next daily request; this request doesn't count for the TTL.
+
+**Signs of life.** A reply restores the TTLs (§8.5) only if a replay of it can be told apart: a conf that is stored or remembered as above, a key line that is new, moves the key's `LastSeen` or is remembered, and one with a nick the operator rejected, once per token. A conf with another address or nick doesn't, nor does a known key with another nick, unless it waits in quarantine under that nick.
 
 ### 9.3 Discovery policy
 

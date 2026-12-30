@@ -120,7 +120,8 @@ type Remailer struct {
 	ShowIt          bool            `json:"showit"`
 	Added           time.Time       `json:"added"`
 	Conf            *Conf           `json:"conf,omitempty"`
-	Keys            map[string]*Key `json:"keys,omitempty"` // by keyid
+	NewConf         *Conf           `json:"new_conf,omitempty"` // a conf with other caps, from one reply so far (design §9.2)
+	Keys            map[string]*Key `json:"keys,omitempty"`     // by keyid
 }
 
 // Conf is a remailer's last accepted remailer-conf reply.
@@ -131,6 +132,7 @@ type Conf struct {
 	LastUpdate time.Time `json:"last_update"` // token time of the request
 	Received   time.Time `json:"received"`
 	DontExpire bool      `json:"dont_expire,omitempty"`
+	Asked      bool      `json:"asked,omitempty"` // NewConf only: a second one was asked for
 }
 
 // Key is a yamn key of a remailer.
@@ -153,6 +155,10 @@ type Key struct {
 	// Replaces is the old key of an applied key change: it becomes
 	// KeyStateReplaced once this key is proven (keys.ResolvePending).
 	Replaces string `json:"replaces,omitempty"`
+	// NewLine is a line for this key that says something else than the
+	// fields above, from one reply so far, and its token time (§9.2).
+	NewLine   string    `json:"new_line,omitempty"`
+	NewLineAt time.Time `json:"new_line_at,omitzero"`
 }
 
 // PublicKey is a yamn public key.  It is hex in state.json.

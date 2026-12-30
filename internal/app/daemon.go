@@ -262,9 +262,10 @@ func (d *Daemon) unmatched(msg string, only, queued []string) (n int) {
 // of only that matched nothing to send.
 func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now bool) (failed int) {
 	type req struct {
-		id   int
-		addr string
-		kind token.Kind
+		id    int
+		addr  string
+		kind  token.Kind
+		extra bool // not on the kind's own schedule
 	}
 	var due []req
 	s := d.cfg.Schedule
@@ -276,7 +277,7 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 			}
 			if now {
 				for _, k := range []token.Kind{token.KindKey, token.KindConf} {
-					due = append(due, req{r.ID, addr, k})
+					due = append(due, req{r.ID, addr, k, false})
 				}
 				continue
 			}
@@ -292,8 +293,13 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 			}
 			for i, k := range kinds {
 				if sched.Due(d.schedKey, addr+"|"+string(k), at, periods[i], s.Tick) {
-					due = append(due, req{r.ID, addr, k})
+					due = append(due, req{r.ID, addr, k, false})
 				}
+			}
+			// A conf with other options counts once a second one says the
+			// same (§9.2): ask again, once, as soon as that one can count.
+			if n := r.NewConf; n != nil && !n.Asked && r.Status == store.StatusActive && !at.Before(n.LastUpdate.Add(keys.SightingGap)) {
+				due = append(due, req{r.ID, addr, token.KindConf, true})
 			}
 		}
 	})
@@ -306,6 +312,9 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 	}
 	for i, q := range due {
 		err := d.sendRequest(ctx, q.id, q.addr, q.kind)
+		if q.extra && (err == nil || mailout.IsPermanent(err)) {
+			d.confAsked(q.id)
+		}
 		if ctx.Err() != nil {
 			left := len(due) - i
 			if err == nil {
@@ -330,7 +339,7 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 		default:
 			d.log.Debug("request sent", "remailer", q.addr, "kind", q.kind)
 		}
-		if q.kind != token.KindConf || now {
+		if q.kind != token.KindConf || now || q.extra {
 			continue // TTLs count scheduled conf requests only
 		}
 		err = d.st.Update(func(st *store.State) error {
@@ -352,6 +361,19 @@ func (d *Daemon) Requests(ctx context.Context, at time.Time, only []string, now 
 		}
 	}
 	return failed
+}
+
+// confAsked records that remailer id was asked for a second conf like NewConf.
+func (d *Daemon) confAsked(id int) {
+	err := d.st.Update(func(st *store.State) error {
+		if r := st.RemailerByID(id); r != nil && r.NewConf != nil {
+			r.NewConf.Asked = true
+		}
+		return nil
+	})
+	if err != nil {
+		d.log.Error("extra conf request not recorded", "id", id, "err", err)
+	}
 }
 
 // tokenTime returns the time for a new token of kind for remailer id:
