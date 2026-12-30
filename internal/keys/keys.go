@@ -39,7 +39,8 @@ const (
 	ConfMaxAge       = config.ConfMaxAge
 	SuggestionMaxAge = 5 * 24 * time.Hour  // E:Storage/File.pm:915-928
 	MaxSuggestions   = 256                 // addresses in State.Prospective
-	MaxKeys          = 8                   // valid keys per remailer, without rejected and old ones, and as many old ones; yamn has 2 or 3
+	MaxKeys          = 8                   // valid keys per remailer, without rejected and old ones; yamn has 2 or 3
+	MaxOldKeys       = 50                  // proven keys older than the newest one, per remailer: one a day until KeyMaxAge
 	MaxChanges       = 8                   // open nick changes per remailer
 	RejectedMaxAge   = 30 * 24 * time.Hour // a rejected nick change is remembered this long after LastSeen
 )

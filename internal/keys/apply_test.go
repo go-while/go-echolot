@@ -551,20 +551,40 @@ func TestKeysBoundedListed(t *testing.T) {
 	}
 }
 
-// TestKeysBoundedOld: old keys that somebody lists with new dates don't keep
-// out the next one, nor add to the pings, and the oldest one goes.
-func TestKeysBoundedOld(t *testing.T) {
+// TestOldKeysKept: yamn makes a key every 3 to 4 days with a key_life of 5, and
+// answers pings to each for 28 more days: none of these can come back as new.
+func TestOldKeysKept(t *testing.T) {
 	st := pinned(now.Add(-time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
 	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
-	for i, l := range keyLines(rem.Address, "2026-10-20", 1, 2*MaxKeys) {
+	lines := keyLines(rem.Address, "2026-10-22", 1, 11)
+	for i, l := range lines[:10] {
+		k := key(l, now.Add(-time.Hour), store.KeyStateActive)
+		k.FirstSeen = now.Add(-time.Duration(4*(i+1)) * 24 * time.Hour)
+		SetProven(k, k.FirstSeen)
+		rem.Keys[k.KeyID] = k
+	}
+	apply(st, rem.Address, now, lines[10], lines[9])
+	if k := rem.Keys[pk(lines[9]).KeyID]; k == nil || !k.FirstSeen.Equal(now.Add(-40*24*time.Hour)) {
+		t.Errorf("the oldest key: %+v", k)
+	}
+}
+
+// TestKeysBoundedOld: old keys that somebody lists with new dates don't keep
+// out the next one, nor add to the pings, and the oldest one goes.
+func TestKeysBoundedOld(t *testing.T) {
+	const old = 50 // MaxOldKeys
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+	for i, l := range keyLines(rem.Address, "2026-10-20", 1, old) {
 		k := key(l, now.Add(-time.Hour), store.KeyStateActive)
 		k.FirstSeen = now.Add(-time.Duration(i+1) * 24 * time.Hour)
 		SetProven(k, k.FirstSeen)
 		rem.Keys[k.KeyID] = k
 	}
-	oldest := pk(keyLines(rem.Address, "2026-10-20", 2*MaxKeys, 1)[0]).KeyID
-	if apply(st, rem.Address, now, yamnNext); rem.Keys[oldest] != nil || len(rem.Keys) != 2*MaxKeys+1 {
+	oldest := pk(keyLines(rem.Address, "2026-10-20", old, 1)[0]).KeyID
+	if apply(st, rem.Address, now, yamnNext); rem.Keys[oldest] != nil || len(rem.Keys) != old+1 {
 		t.Errorf("%d keys, the oldest one: %v", len(rem.Keys), rem.Keys[oldest])
 	}
 	if k := rem.Keys[pk(yamnNext).KeyID]; k == nil || k.State != store.KeyStateActive {
