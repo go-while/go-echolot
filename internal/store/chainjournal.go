@@ -302,11 +302,9 @@ func (s *Store) ChainPingAborted(id uint64, reason string) error {
 		return nil
 	}
 	ev := chainAbortEvent(&ChainPing{ID: id, Err: reason})
-	if err := s.appendChainEvents(ev); err != nil {
-		return err
-	}
-	s.chains.apply(ev)
-	return nil
+	err := s.appendChainEvents(ev)
+	s.chains.apply(ev) // in any case, as in PingAborted
+	return err
 }
 
 // ChainPings returns the chain pings sent at or after since, out and
