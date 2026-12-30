@@ -58,6 +58,7 @@ type Options struct {
 type Report struct {
 	Remailers, Keys, Done, Out, OutDropped, Suggestions, Thesaurus int
 	ChainDone, ChainOut, ChainDropped                              int
+	LegacyUntil                                                    time.Time // zero if no secret was imported
 	Problems                                                       []string
 }
 
@@ -279,8 +280,11 @@ func Import(st *store.Store, opt Options) (*Report, error) {
 	if err := importChainPings(st, opt.DataDir, now, rep); err != nil {
 		return rep, err
 	}
-	if err := writeLegacy(st.Dir(), md.Secret, now.Add(LegacyWindow)); err != nil {
+	until := now.Add(LegacyWindow)
+	if err := writeLegacy(st.Dir(), md.Secret, until); err != nil {
 		rep.problem("Echolot's secret not imported: %v; replies to Echolot's last requests will be refused", err)
+	} else {
+		rep.LegacyUntil = until
 	}
 	if opt.Thesaurus != "" {
 		if err := copyThesaurus(opt.Thesaurus, filepath.Join(st.Dir(), "thesaurus"), rep); err != nil {
@@ -506,6 +510,9 @@ func nickFree(s *store.State, nick string, self *store.Remailer) bool {
 
 // writeLegacy stores Echolot's secret for its MD5 tokens (§5.5).
 func writeLegacy(stateDir, secret string, until time.Time) error {
+	if secret == "" {
+		return errors.New("missing secret in metadata")
+	}
 	if _, err := token.New(token.Config{Secret: make([]byte, 32), Address: "x@y", LegacySecret: secret}); err != nil {
 		return err
 	}

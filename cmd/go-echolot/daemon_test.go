@@ -26,6 +26,23 @@ func testConfig(t *testing.T) (path, stateDir string) {
 	return path, stateDir
 }
 
+func TestImportWithoutSecret(t *testing.T) {
+	cfg, _ := testConfig(t)
+	dir := t.TempDir()
+	meta := filepath.Join(dir, "metadata.json")
+	if err := os.WriteFile(meta, []byte(`{"version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCmd("import-echolot", "--config", cfg, "--metadata", meta, "--datadir", dir)
+	if code != 0 || !strings.Contains(out, "secret not imported") || strings.Contains(out, "tokens are accepted") {
+		t.Errorf("import: %d %q %q", code, out, errOut)
+	}
+	// Opening the daemon must still work without legacy replies.
+	if code, _, errOut := runCmd("buildkeys", "--config", cfg); code != 0 {
+		t.Errorf("buildkeys after import: %d %q", code, errOut)
+	}
+}
+
 func TestStateCommands(t *testing.T) {
 	cfg, _ := testConfig(t)
 	code, out, errOut := runCmd("add", "--config", cfg, "yamn@virebent.art", "victor")
