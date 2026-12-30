@@ -551,6 +551,21 @@ func TestKeysBoundedListed(t *testing.T) {
 	}
 }
 
+// TestNewKeyOnOldToken: the next key, listed by somebody else on a token from
+// before the current key was last seen, isn't stored: it would count as older.
+func TestNewKeyOnOldToken(t *testing.T) {
+	st := pinned(now.Add(-time.Hour))
+	rem := st.Remailers["yamn@mixmin.net"]
+	SetProven(rem.Keys[pk(yamnLine).KeyID], now)
+	next := pk(yamnNext).KeyID
+	if res := apply(st, rem.Address, now.Add(-2*time.Hour), yamnNext); rem.Keys[next] != nil {
+		t.Errorf("stored: %v", res)
+	}
+	if res := apply(st, rem.Address, now, yamnNext); rem.Keys[next] == nil {
+		t.Errorf("not stored: %v", res)
+	}
+}
+
 // TestOldKeysKept: yamn makes a key every 3 to 4 days with a key_life of 5, and
 // answers pings to each for 28 more days: none of these can come back as new.
 func TestOldKeysKept(t *testing.T) {

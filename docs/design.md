@@ -827,7 +827,7 @@ Unlike Echolot, `pingit` pings are also suspended in `dead`. In `ttl timeout` pi
 The checks in §6.4, plus:
 - the reply must come back on a token minted for *that remailer's ID* and kind `key`;
 - the token's age must be ≤ 7 d;
-- the token time must be newer than the stored `LastSeen` for this keyid (no replays of old replies). An expired key that was never proven counts as a new one.
+- the token time must be newer than the stored `LastSeen` for this keyid (no replays of old replies). For a keyid that isn't stored it must not be older than the `LastSeen` of the newest proven key: it could count as the older one (§8.4, `FirstSeen`). If the remailer's own reply was only late, a reply to a newer request lists the key too. An expired key that was never proven counts as a new one.
 
 Rejections are logged with a reason and kept in the thesaurus.
 
