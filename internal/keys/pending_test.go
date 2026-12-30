@@ -42,8 +42,16 @@ func TestResolvePendingKey(t *testing.T) {
 	if res := ResolvePending(st, now.Add(25*time.Hour), cfg); !hasResult(res, victorNextID, Waiting, "old key dd34d8b7f010229bb790a2402c9ffe65 seen again") {
 		t.Errorf("old seen: %v", res)
 	}
+	// the new one after it: the quarantine starts again from the old one
+	applyAt(st, "yamn@virebent.art", now.Add(3*time.Hour), now.Add(3*time.Hour), victorNext)
+	if res := ResolvePending(st, now.Add(26*time.Hour-time.Second), cfg); !hasResult(res, victorNextID, Waiting, "in quarantine until 2026-10-23T14:00:00Z") {
+		t.Errorf("quarantine not started again: %v", res)
+	}
 	if victor(st).State != store.KeyStateQuarantined || len(st.Pending) != 1 {
 		t.Error("applied")
+	}
+	if res := ResolvePending(st, now.Add(26*time.Hour), cfg); !hasResult(res, victorNextID, Applied, "is active") {
+		t.Errorf("one reply with the old key held the change back: %v", res)
 	}
 
 	// the old key in a reply to a request sent before the change doesn't count

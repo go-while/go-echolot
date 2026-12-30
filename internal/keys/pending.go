@@ -47,10 +47,11 @@ func removePending(st *store.State, i int) store.PendingChange {
 }
 
 // ResolvePending applies the pending changes whose quarantine is over
-// (§9.2): cfg.Quarantine has passed since Since, the change was seen in at
-// least cfg.MinSightings replies, and the old key or nick wasn't seen again
-// since.  A nick longer than 12 characters, or one pinned to another
-// remailer, waits for the operator.  Changes made stale by another change are dropped.  Then the
+// (§9.2): cfg.Quarantine has passed since Since, or since the old key or
+// nick was last seen if that is later, and the change was seen in at least
+// cfg.MinSightings replies, the last one after the old key or nick.  A nick
+// longer than 12 characters, or one pinned to another remailer, waits for
+// the operator.  Changes made stale by another change are dropped.  Then the
 // old keys of applied key changes are retired (replaceOld).
 func ResolvePending(st *store.State, now time.Time, cfg config.Keys) []Result {
 	var res []Result
@@ -111,14 +112,14 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 	if rem == nil {
 		return Dropped, "remailer is gone"
 	}
-	sightings, oldSeen := pc.Sightings, pc.OldSeen
+	sightings, newSeen, oldSeen := pc.Sightings, pc.LastSeen, pc.OldSeen
 	switch pc.Kind {
 	case store.PendingKeyChange:
 		k := rem.Keys[pc.New]
 		if k == nil || k.State == store.KeyStateRejected {
 			return Dropped, "key is gone or rejected"
 		}
-		sightings = k.Sightings
+		sightings, newSeen = k.Sightings, k.LastSeen
 		oldSeen = time.Time{}
 		if old := rem.Keys[pc.Old]; old != nil {
 			oldSeen = old.LastSeen
@@ -136,13 +137,18 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 	default:
 		return Dropped, "unknown kind " + pc.Kind
 	}
+	since := pc.Since
+	if oldSeen.After(since) {
+		// Not the end of the change: whoever saw a request can list the old one.
+		since = oldSeen
+	}
 	switch {
-	case now.Sub(pc.Since) < cfg.Quarantine:
-		return Waiting, fmt.Sprintf("in quarantine until %s", pc.Since.Add(cfg.Quarantine).Format(time.RFC3339))
+	case !newSeen.After(oldSeen):
+		return Waiting, fmt.Sprintf("old %s %s seen again", pc.Kind, pc.Old)
+	case now.Sub(since) < cfg.Quarantine:
+		return Waiting, fmt.Sprintf("in quarantine until %s", since.Add(cfg.Quarantine).Format(time.RFC3339))
 	case sightings < cfg.MinSightings:
 		return Waiting, fmt.Sprintf("%d of %d sightings", sightings, cfg.MinSightings)
-	case !oldSeen.Before(pc.Since):
-		return Waiting, fmt.Sprintf("old %s %s seen again", pc.Kind, pc.Old)
 	}
 	return Applied, ""
 }
