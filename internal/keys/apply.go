@@ -170,7 +170,7 @@ func (r *reply) key(pk replies.ParsedKey) bool {
 // old keys of pending key changes: resolve looks at when they were last seen.
 // Proven keys older than the newest one don't count: they are kept only so
 // that they aren't taken for new ones, and somebody who lists them with new
-// dates mustn't keep out the next key.  With MaxKeys of them, the oldest goes
+// dates mustn't keep out the next key.  With MaxOldKeys of them, the oldest goes
 // that isn't r.base or the old key of a pending change.
 func (r *reply) room() bool {
 	n, old := 0, 0
@@ -201,7 +201,7 @@ func (r *reply) room() bool {
 		}
 		r.drop(out, n)
 	}
-	if old >= MaxKeys && oldest != nil {
+	if old >= MaxOldKeys && oldest != nil {
 		r.drop(oldest, old)
 	}
 	return true
