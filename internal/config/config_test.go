@@ -233,6 +233,23 @@ func TestExample(t *testing.T) {
 	}
 }
 
+// TestExampleUnit: Postfix's sendmail command can't queue mail in a service
+// with NoNewPrivileges, so the example config must not use it with the
+// example unit.
+func TestExampleUnit(t *testing.T) {
+	unit, err := os.ReadFile("../../examples/go-echolot.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("../../examples/config.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := mustParse(t, string(data)); bytes.Contains(unit, []byte("\nNoNewPrivileges=yes\n")) && c.Mail.Method != MethodSMTP {
+		t.Errorf("mail.method = %s", c.Mail.Method)
+	}
+}
+
 // designExample returns the config example of docs/design.md §10.3.
 func designExample(t *testing.T) []byte {
 	data, err := os.ReadFile("../../docs/design.md")

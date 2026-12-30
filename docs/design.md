@@ -1061,7 +1061,7 @@ These are merged in go-while/yamn and change what go-echolot has to do:
   - (a) Postfix: `recipient_delimiter = +` plus `home_mailbox = Maildir/` (or a per-user `mailbox_command`-free local delivery). Everything for `pinger+*@domain` lands in `~pinger/Maildir/new`.
   - (b) Any MTA: `~pinger/.forward` = `"|/usr/local/bin/go-echolot deliver"`. `deliver` writes into the Maildir atomically and records `ORIGINAL_RECIPIENT`/`EXTENSION` from Postfix's environment as `X-Original-To`.
   - (c) A dedicated virtual Maildir for a subdomain (`pinger.example.org`). This is cleanest for SPF, DKIM and DMARC.
-- **Mail out:** `mail.method: sendmail` (default; the MTA queues and retries), or `smtp`. The `smtp` method reuses yamn's TLS policy: verify the relay, STARTTLS required for a non-loopback relay, AUTH only to the relay; cf. `Y:mail.go:446-604`. The envelope sender is a VERP bounce token (§6.2).
+- **Mail out:** `mail.method: sendmail` (default; the MTA queues and retries), or `smtp`. Under the systemd unit below Postfix needs `smtp` with `smtp_relay = localhost`: its `sendmail` queues mail through the setgid `postdrop`, which `NoNewPrivileges` turns off, in `/var/spool/postfix`, which `ProtectSystem=strict` makes read-only. It then tries again until it is killed (seen with Postfix 3.8.6). The `smtp` method reuses yamn's TLS policy: verify the relay, STARTTLS required for a non-loopback relay, AUTH only to the relay; cf. `Y:mail.go:446-604`. The envelope sender is a VERP bounce token (§6.2).
 - **Postfix notes** (from the mbox-mo1 setup, 2026-10-25):
   - **Local recipients:** Postfix's default `local_recipient_maps` (passwd + aliases) accepts mail for every system account (`nobody@`, `daemon@` …). That mail then bounces, which is backscatter, and stays in the queue when port 25 is blocked. Accept only the pinger and root: `local_recipient_maps = hash:/etc/postfix/local_recipients $alias_maps`, the file holding `pinger ok` and `root ok` (`postmap` it). Unknown users then get 550 at RCPT and `pinger+anything` is still accepted.
   - **Outgoing port 25 blocked** (common at VPS providers): reach the remailers on their other ports with a `transport_maps` entry per domain, e.g. `mixmin.net smtp:[fleegle.mixmin.net]:2525`, `remailer.frell.eu.org smtp:[mail2.frell.eu.org]:2525`, `virebent.art smtps:[mail.virebent.art]:465`. The `smtps` transport needs a `master.cf` service: `postconf -M 'smtps/unix=smtps unix - - y - - smtp'` and `postconf -P 'smtps/unix/smtp_tls_wrappermode=yes' 'smtps/unix/smtp_tls_security_level=encrypt'`. A remailer not in the map can't be reached that way. A `relayhost` on 587 with SASL (and `smtp_tls_policy_maps` set to `secure` for it, so its certificate is verified) covers everything outside `transport_maps`: mail to `operator_address` and `health.notify`, and new remailers until they get a direct entry.
@@ -1149,7 +1149,7 @@ The config file is a small INI format, parsed by `internal/config` with the stan
 - every key has a default except `pinger.sitename`, `pinger.address` and `pinger.operator_address`;
 - unknown sections or keys are errors, so typos don't pass silently.
 
-[`examples/config.ini`](../examples/config.ini) documents every key with its default. `go-echolot dumpconf` checks a config file and prints it with the defaults filled in.
+[`examples/config.ini`](../examples/config.ini) documents every key, with its default except for `mail.method` (§10.1) and `health.daily_status_mail`. `go-echolot dumpconf` checks a config file and prints it with the defaults filled in.
 
 ```ini
 [pinger]
@@ -1169,7 +1169,7 @@ binary = /usr/local/bin/yamn
 timeout = 30s
 
 [mail]
-method = sendmail                       # sendmail | smtp
+method = smtp                           # sendmail (default) | smtp (§10.1)
 sendmail = /usr/sbin/sendmail
 smtp_relay = localhost
 smtp_port = 25

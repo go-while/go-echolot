@@ -16,6 +16,8 @@ ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=30
 WatchdogSec=10min
+# Postfix's sendmail command can't queue mail with the next two lines: set
+# mail.method = smtp and smtp_relay = localhost, as in config.ini.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/go-echolot /var/www/pinger/yamn
