@@ -787,7 +787,7 @@ Take the first.
 - This equals Echolot's choice (newest `last_update`, `E:Stats.pm:813-819`) whenever there is no tie, and is deterministic when there is one.
 - *LastSeen* goes first, not *Created*. If an operator restores an older secring, we follow what the remailer actually advertises.
 
-**Pingable(rem):** all valid keys with `LastSeen ≥ now − keys.retention`. During yamn's ~48 h rotation overlap (§9.2) both keys are pinged, as Echolot does.
+**Pingable(rem):** all valid keys with `LastSeen ≥ now − keys.retention`. During yamn's ~48 h rotation overlap (§9.2) both keys are pinged, as Echolot does, but only pings to the one chosen by Publishable count in the stats.
 
 How each improvement changes the output compared with Echolot:
 

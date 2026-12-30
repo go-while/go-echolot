@@ -79,6 +79,27 @@ func TestPingCounted(t *testing.T) {
 	}
 }
 
+// TestPingCountedOldKey: once the next key is chosen for publishing, pings
+// to the old one don't count: the remailer may have deleted it.
+func TestPingCountedOldKey(t *testing.T) {
+	h, _, next := pingHarness(t)
+	h.st.Update(func(st *store.State) error {
+		k := st.Remailers["yamn@virebent.art"].Keys[next]
+		k.State, k.ProvenAt, k.LastSeen = store.KeyStateActive, h.clock.Now(), h.clock.Now().Add(time.Minute)
+		return nil
+	})
+	h.command("sendpings")
+	out, _ := h.st.Pings("yamn@virebent.art", time.Time{})
+	if len(out) != 2 {
+		t.Fatalf("pings: %+v\n%s", out, h.log)
+	}
+	for _, p := range out {
+		if p.Counted != (p.KeyID == next) {
+			t.Errorf("ping to %s: counted %v, want only those to %s", p.KeyID, p.Counted, next)
+		}
+	}
+}
+
 // TestManualUnknownAddress: getkeyconf and sendpings for an address that
 // sends nothing say so; the domain may be in any case.
 func TestManualUnknownAddress(t *testing.T) {
