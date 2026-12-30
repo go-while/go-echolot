@@ -351,7 +351,7 @@ Retention:
 | What | When it goes | Echolot comparison |
 |---|---|---|
 | Keys | removed 50 d after `LastSeen` (§8.4); one that was never proven also when it is expired **and** `LastSeen` is older than `keys.retention` (5 d, as `expire_keys`) | Echolot: 5 d after last seen, regardless of date |
-| Confs | expire after 5 d unless `DontExpire` | same as `E:Storage/File.pm:1589-1594` |
+| Confs | expire after 5 d unless `DontExpire` or an active key answered a ping sent in the last 5 d | nearly as `E:Storage/File.pm:1589-1594` |
 | Pings | expire after 12 d by `Sent` | **not** deleted with their key (see §2.1-5, §8.5) |
 | Thesaurus | 21 d | |
 | Mail errors | 7 d | |
@@ -808,9 +808,9 @@ How each improvement changes the output compared with Echolot:
 ### 8.5 Expiry and states (daily job)
 
 **States** (`E:Storage/File.pm:1152-1222`):
-- `active` → `ttl timeout` when `TTL ≤ 0` (5 conf requests without any valid conf/key reply, about 5 d);
+- `active` → `ttl timeout` when `TTL ≤ 0` (5 conf requests with no valid conf/key reply and no returned ping since, about 5 d);
 - `ttl timeout` → `dead` after 8 weekly resurrection checks fail;
-- any valid reply → `active`. A `dead` remailer is no longer asked or pinged on schedule: `enable` makes it active again, or its answer to a `getkeyconf <addr>`.
+- any valid reply, and a ping that comes back within 5 d → `active` (not from `disabled`): somebody who uses up the remailer's replies (§9.4) must not get it out of the lists while its key answers. A `dead` remailer is no longer asked or pinged on schedule: `enable` makes it active again, or its answer to a `getkeyconf <addr>`.
 
 Unlike Echolot, `pingit` pings are also suspended in `dead`. In `ttl timeout` pinging continues, because the stats should show the outage.
 
@@ -896,8 +896,8 @@ Reasons:
   - Requests are sent only to remailers in the list and in `active`/resurrection state.
   - Request load with the defaults: key 12 + conf 1 + help/adminkey ≈ 0.3 → ≈ 13.3 requests per remailer per day, plus 12 pings × keys. For 7 remailers that is ≈ 260 mails/day.
 - **yamn's per-address daily reply limiter** (Y-19):
-  - it hashes the full lowercased `From` address and allows one reply per address per UTC day (`Y:replylimit.go:40-71`; used at `Y:server.go:704-708, 786-787`);
-  - every request uses a unique token address, so the limiter never blocks the pinger. The cost to the remailer is 8 bytes per request per day.
+  - one reply per address and UTC day, and since go-while/yamn PR #94 at most 32 per mailbox (the address without its `+tag`). Every request uses a unique token address, and our 14 a day fit;
+  - but whoever sends the remailer requests in our name can use up the 32. Its pings still come back, so it stays in the lists (§8.5) while the key we know is valid. If no key reply gets through for the 48 hours of a rotation, it leaves the keyring when that key ends.
   - **Do not reuse token addresses** (e.g. no "static" From for retries). A retry must mint a new token, or the second reply is suppressed.
 - **Loop safety:** our request mails carry `Subject: remailer-*`.
   - If a remailer forwarded a request to another remailer's address, that remailer would reply to our token address: harmless.

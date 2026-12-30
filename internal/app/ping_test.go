@@ -130,6 +130,32 @@ func TestAnswerRebuilds(t *testing.T) {
 	}
 }
 
+// TestAliveByPing: a remailer that answers pings stays active and keeps its
+// conf when none of its other replies arrive.
+func TestAliveByPing(t *testing.T) {
+	h, real, _ := healthHarness(t)
+	const addr = "yamn@virebent.art"
+	h.st.Update(func(st *store.State) error {
+		st.Remailers[addr].Status, st.Remailers[addr].TTL = store.StatusTTLTimeout, 0
+		return nil
+	})
+	h.clock.Advance(6 * 24 * time.Hour)
+	h.receive(h.ping(addr, real))
+	h.d.Daily(h.clock.Now())
+	h.st.View(func(st *store.State) {
+		if r := st.Remailers[addr]; r.Status != store.StatusActive || r.TTL != store.DefaultTTL || r.Conf == nil {
+			t.Errorf("%+v", r)
+		}
+	})
+	h.clock.Advance(6 * 24 * time.Hour) // silent now
+	h.d.Daily(h.clock.Now())
+	h.st.View(func(st *store.State) {
+		if c := st.Remailers[addr].Conf; c != nil {
+			t.Errorf("%+v", c)
+		}
+	})
+}
+
 // TestManualUnknownAddress: getkeyconf and sendpings for an address that
 // sends nothing say so; the domain may be in any case.
 func TestManualUnknownAddress(t *testing.T) {

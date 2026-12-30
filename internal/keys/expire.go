@@ -11,7 +11,8 @@ import (
 // Expire is the daily job (§5.1 retention, §8.5 states):
 //   - a key goes KeyMaxAge after LastSeen, one that was never proven also
 //     when it has expired and LastSeen is older than cfg.Retention;
-//   - a conf goes ConfMaxAge after its LastUpdate unless DontExpire;
+//   - a conf goes ConfMaxAge after its LastUpdate unless DontExpire or an
+//     active key answered a ping sent within AnswerMaxAge;
 //   - a pause of the pinger that ends in the future goes;
 //   - a suggestion goes SuggestionMaxAge after its time, or when its
 //     address became known;
@@ -48,7 +49,7 @@ func Expire(st *store.State, now time.Time, cfg config.Keys) []Result {
 		if len(rem.Keys) == 0 {
 			rem.Keys = nil
 		}
-		if c := rem.Conf; c != nil && !c.DontExpire && age(rem, c.LastUpdate, now) > ConfMaxAge {
+		if c := rem.Conf; c != nil && !c.DontExpire && age(rem, c.LastUpdate, now) > ConfMaxAge && !answers(rem, now) {
 			rem.Conf = nil
 			res = append(res, Result{Address: a, Decision: Expired, Reason: "conf older than 5 days"})
 		}
@@ -109,4 +110,16 @@ func stalePending(st *store.State, pc store.PendingChange, now time.Time, cfg co
 		return "not seen within retention"
 	}
 	return ""
+}
+
+// answers reports whether an active key of rem answered a ping sent within
+// AnswerMaxAge: its conf is still needed, though our requests or its replies
+// get lost.
+func answers(rem *store.Remailer, now time.Time) bool {
+	for _, k := range rem.Keys {
+		if k.State == store.KeyStateActive && age(rem, k.AnsweredAt, now) <= AnswerMaxAge {
+			return true
+		}
+	}
+	return false
 }
