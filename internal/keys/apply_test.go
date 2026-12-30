@@ -558,6 +558,7 @@ func TestNextKeyAfterForgedDates(t *testing.T) {
 	rem := st.Remailers["yamn@mixmin.net"]
 	cur := rem.Keys[pk(yamnLine).KeyID]
 	SetProven(cur, now)
+	cur.Sightings = 2
 	forged := yamnLine[:len(yamnLine)-len("2026-10-23")] + "2027-10-01"
 	apply(st, rem.Address, now.Add(-50*time.Minute), forged)
 	apply(st, rem.Address, now.Add(-10*time.Minute), forged)
@@ -567,6 +568,24 @@ func TestNextKeyAfterForgedDates(t *testing.T) {
 	res := apply(st, rem.Address, now, yamnNext)
 	if k := rem.Keys[pk(yamnNext).KeyID]; k == nil || k.State != store.KeyStateActive {
 		t.Errorf("the next key: %+v, %v", k, res)
+	}
+}
+
+// TestForgedFirstDates: somebody lists the current key first, with an early
+// expiry.  Once two replies corrected it, a new key is no normal rotation.
+func TestForgedFirstDates(t *testing.T) {
+	st := newState()
+	addr, id := "yamn@virebent.art", pk(victorLine).KeyID
+	apply(st, addr, now.Add(-3*time.Hour), victorLine[:len(victorLine)-len("2026-10-31")]+now.Add(24*time.Hour).Format("2006-01-02"))
+	cur := st.Remailers[addr].Keys[id]
+	SetProven(cur, now)
+	apply(st, addr, now.Add(-2*time.Hour), victorLine)
+	apply(st, addr, now.Add(-time.Hour), victorLine)
+	if cur.Expires.String() != "2026-10-31" {
+		t.Fatalf("%+v", cur)
+	}
+	if res := apply(st, addr, now, victorNext); !hasResult(res, victorNextID, Quarantined, "is valid for another") {
+		t.Errorf("another key: %v", res)
 	}
 }
 
