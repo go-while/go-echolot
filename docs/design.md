@@ -584,7 +584,7 @@ Both are plain text with no MIME (`Y:quickmail/quickmail.go:44-87`). Before pars
 - Exactly 7 fields from splitting on single spaces, as yamn's `readPubring`: a line with a double space is not a summary line. (Changed 2026-10-22 from "runs of whitespace accepted": accept exactly what yamn clients accept, never more.) No field may be empty; version and caps are printable ASCII.
 - The name is `[a-z0-9]+` of any length on read, as yamn's `ValidName`; upper case is rejected, not lower-cased. The address must pass yamn's `ValidAddress` (≤ 52 bytes, printable, none of `"(),:;<>[\]`).
 - The caps field holds `E`/`M` (`Y:keymgr/secret.go:177-183`).
-- The 12-character nick limit is ours: longer nicks are *quarantined* by the key policy, never published automatically. It guarantees `mlist2.txt` rows match (§2.2).
+- The 12-character nick limit is ours: longer nicks are *quarantined* by the key policy, and `approve` refuses them. It guarantees `mlist2.txt` rows match (§2.2).
 - Length limits (added 2026-10-22): nick ≤ 32 bytes, version and caps ≤ 32 bytes each; in a conf reply, options ≤ 128 and Remailer-Type ≤ 64. yamn reads `pubring.mix` and `mlist2.txt` with `bufio.Scanner`, whose line limit is 64 KiB: a single longer line makes `readPubring` fail and the client drops the *whole* keyring. Live values are a few bytes ("4:0.2.6", "E", "middle v2").
 - The line is *re-serialized* canonically for output. Echolot copied it verbatim.
 
