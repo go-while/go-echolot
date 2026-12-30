@@ -38,6 +38,13 @@ import (
 const (
 	maxFile      = 2 << 20 // per downloaded file
 	fetchTimeout = 30 * time.Second
+
+	// A peer's files can list anything: at most this many keys per
+	// remailer are compared and recorded, and this many names shown that
+	// we don't have, none longer than a nick in a key line may be.
+	maxKeys  = 8
+	maxNames = 20
+	maxName  = 32
 )
 
 func main() {
@@ -126,7 +133,9 @@ func load(src string) (*side, error) {
 	}
 	s.keys = map[string][]string{}
 	for _, k := range replies.ParseKey(data).Keys {
-		s.keys[k.Nick] = append(s.keys[k.Nick], k.KeyID)
+		if len(s.keys[k.Nick]) < maxKeys {
+			s.keys[k.Nick] = append(s.keys[k.Nick], k.KeyID)
+		}
 	}
 	for _, ids := range s.keys {
 		slices.Sort(ids)
@@ -153,7 +162,8 @@ func read(src, name string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", u, resp.Status)
+		// not resp.Status: its text is the server's, and goes to a terminal
+		return nil, fmt.Errorf("%s: %d %s", u, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFile+1))
 	if err != nil {
@@ -251,8 +261,12 @@ func report(w io.Writer, ours, theirs *side, b bounds) int {
 	if len(onlyOurs) > 0 {
 		fmt.Fprintf(w, "only in ours: %s\n", strings.Join(onlyOurs, ", "))
 	}
-	if len(onlyTheirs) > 0 {
-		fmt.Fprintf(w, "only in theirs: %s\n", strings.Join(onlyTheirs, ", "))
+	if n := len(onlyTheirs); n > 0 {
+		more := ""
+		if n > maxNames {
+			more = fmt.Sprintf(" and %d more", n-maxNames)
+		}
+		fmt.Fprintf(w, "only in theirs: %s%s\n", strings.Join(onlyTheirs[:min(n, maxNames)], ", "), more)
 	}
 	fmt.Fprintf(w, "outside the bounds: %d of %d (uptime Δ > %.1f points; latency Δ > %.0f%% and > %s; keys differ)\n",
 		outside, len(sorted)-len(onlyOurs)-len(onlyTheirs), b.rel, b.latPct, b.latMin)

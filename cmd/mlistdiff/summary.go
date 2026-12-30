@@ -48,7 +48,7 @@ func summary(w io.Writer, log io.Reader, days int, b bounds, now time.Time) (boo
 	keys := map[string]keyTimes{}
 	latest := map[string]time.Time{} // the run keys[k] is from
 	sc := bufio.NewScanner(log)
-	sc.Buffer(nil, 2*maxFile) // "only in theirs:" names all of a file's remailers
+	sc.Buffer(nil, 2*maxFile) // "only in theirs:" named all of a file's remailers until 2026-12
 	for sc.Scan() {
 		line := sc.Text()
 		if m := runLine.FindStringSubmatch(line); m != nil {

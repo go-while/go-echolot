@@ -42,14 +42,25 @@ func rotations(w io.Writer, path string, ours, theirs *side, now time.Time) erro
 		}
 	}
 	now = now.UTC().Truncate(time.Second)
+	recorded := map[string]int{} // keys per remailer
+	for k := range st {
+		name, _, _ := strings.Cut(k, " ")
+		recorded[name]++
+	}
 	mark := func(keys map[string][]string, first func(*seen) *time.Time) {
 		for name, ids := range keys {
 			for _, id := range ids {
 				k := name + " " + id
 				s := st[k]
 				if s == nil {
+					// The peer can invent keys: only for remailers we list, and not many.
+					_, listed := ours.rows[name]
+					if !slices.Contains(ours.keys[name], id) && (!listed && len(ours.keys[name]) == 0 || recorded[name] >= maxKeys) {
+						continue
+					}
 					s = &seen{}
 					st[k] = s
+					recorded[name]++
 				}
 				if f := first(s); f.IsZero() {
 					*f = now
