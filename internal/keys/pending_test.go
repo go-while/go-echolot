@@ -193,7 +193,13 @@ func TestApprove(t *testing.T) {
 	if len(st.Pending) != 2 {
 		t.Fatalf("%v", st.Pending)
 	}
-	if _, err := Approve(st, rem.Address, "key", now); err != nil {
+	// not without a name, nor by the kind: the operator may not have seen all
+	for _, what := range []string{"", "key", "nick"} {
+		if res, err := Approve(st, rem.Address, what, now); err == nil || len(st.Pending) != 2 {
+			t.Fatalf("approve %q: %v", what, res)
+		}
+	}
+	if _, err := Approve(st, rem.Address, "5f1e0d2c3b4a59687766554433221100", now); err != nil {
 		t.Fatal(err)
 	}
 	if k := rem.Keys["5f1e0d2c3b4a59687766554433221100"]; k.State != store.KeyStateQuarantined {
@@ -206,13 +212,12 @@ func TestApprove(t *testing.T) {
 		t.Errorf("after the nick: %+v %v", k, st.Pending)
 	}
 
-	// all at once
+	// a nick can read as a kind of change
 	st = pinned(now.Add(-3 * time.Hour))
 	rem = st.Remailers["yamn4@mixmin.net"]
-	applyAt(st, rem.Address, now.Add(-time.Hour), now, line)
-	if res, err := Approve(st, rem.Address, "", now); err != nil || len(res) != 2 ||
-		rem.Keys["5f1e0d2c3b4a59687766554433221100"].State != store.KeyStateActive {
-		t.Errorf("all: %v %v", res, err)
+	ApplyConfReply(st, rem, conf("key", "yamn4@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
+	if _, err := Approve(st, rem.Address, "key", now); err != nil || rem.Nick != "key" {
+		t.Errorf("nick key: %v, nick %s", err, rem.Nick)
 	}
 
 	// a taken nick can't be approved
@@ -240,19 +245,19 @@ func TestApprove(t *testing.T) {
 	}
 }
 
-// TestApproveLeavesRejected: approving everything, or a kind, doesn't bring
-// back what the operator rejected, nor does a nick that reads as one.
+// TestApproveLeavesRejected: approving a key doesn't bring back a nick that
+// the operator rejected, also one that reads as the keyid or as a kind.
 func TestApproveLeavesRejected(t *testing.T) {
 	const forged, next = "5f1e0d2c3b4a59687766554433221100", "ffff0d2c3b4a59687766554433221100"
 	for _, tc := range []struct {
-		nick, approve string // the rejected nick, what the operator approves later
-		resolved      bool   // the hourly job ran after the rejection
+		nick     string // the rejected nick
+		resolved bool   // the hourly job ran after the rejection
 	}{
-		{"mixmin", "", false},
-		{"mixmin", "", true},
-		{"key", "key", false},
-		{"nick", "", true},
-		{next, next, true},
+		{"mixmin", false},
+		{"mixmin", true},
+		{"key", false},
+		{"nick", true},
+		{next, true},
 	} {
 		st := pinned(now.Add(-3 * time.Hour))
 		rem := st.Remailers["yamn4@mixmin.net"]
@@ -264,12 +269,15 @@ func TestApproveLeavesRejected(t *testing.T) {
 			ResolvePending(st, now, cfg)
 		}
 		for _, what := range []string{"", "nick", "key"} {
+			if what == tc.nick {
+				continue
+			}
 			if res, err := Approve(st, rem.Address, what, now); err == nil {
 				t.Errorf("%+v: approve %q: %v", tc, what, res)
 			}
 		}
 		applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour), "yamn4 yamn4@mixmin.net "+next+" 4:0.2.7 M 2026-10-22 2026-11-05")
-		res, err := Approve(st, rem.Address, tc.approve, now.Add(time.Hour))
+		res, err := Approve(st, rem.Address, next, now.Add(time.Hour))
 		if err != nil || len(res) != 1 || res[0].KeyID != next || rem.Keys[next].State != store.KeyStateActive ||
 			rem.Keys[forged] != nil || rem.Nick != "yamn4" {
 			t.Errorf("%+v: %v %v, nick %s, forged key %+v", tc, res, err, rem.Nick, rem.Keys[forged])

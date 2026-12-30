@@ -55,7 +55,7 @@ func WriteStatus(w io.Writer, st *store.State, now time.Time, requireProof bool,
 	}
 	if addr == "" {
 		if len(st.Pending) > 0 {
-			ew.printf("\npending changes (approve or reject <address> [what]):\n")
+			ew.printf("\npending changes (approve or reject <address> <keyid or nick>):\n")
 		}
 		for _, p := range st.Pending {
 			state := ""

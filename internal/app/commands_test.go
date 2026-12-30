@@ -108,7 +108,7 @@ func TestApproveReject(t *testing.T) {
 	st := newState()
 	run(t, st, "add", "yamn@mixmin.net", "yamn")
 	st.Pending = []store.PendingChange{{Address: "yamn@mixmin.net", Kind: store.PendingNickChange, Old: "yamn", New: "yamn9", Since: t0}}
-	out := run(t, st, "approve", "yamn@mixmin.net", "nick")
+	out := run(t, st, "approve", "yamn@mixmin.net", "yamn9")
 	if st.Remailers["yamn@mixmin.net"].Nick != "yamn9" || len(out) == 0 {
 		t.Errorf("approve: %q %+v", out, st.Remailers["yamn@mixmin.net"])
 	}
@@ -116,6 +116,9 @@ func TestApproveReject(t *testing.T) {
 		if _, err := Apply(st, Command{Verb: "reject", Args: args}, t0); err == nil {
 			t.Errorf("reject %v accepted", args)
 		}
+	}
+	if _, err := Apply(st, Command{Verb: "approve", Args: []string{"yamn@mixmin.net"}}, t0); err == nil || !strings.HasPrefix(err.Error(), "usage: ") {
+		t.Errorf("approve without a name: %v", err)
 	}
 	if _, err := Apply(st, Command{Verb: "frobnicate"}, t0); err == nil {
 		t.Error("unknown verb accepted")
