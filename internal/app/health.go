@@ -330,16 +330,15 @@ func readGenerated(path string) (time.Time, error) {
 
 // recordBounce keeps the time of a bounce for remailer addr, and forgets
 // those too old to count.
-func (d *Daemon) recordBounce(addr string, at time.Time) {
-	err := d.st.Update(func(st *store.State) error {
+func (d *Daemon) recordBounce(addr string, at time.Time) error {
+	return d.st.Update(func(st *store.State) error {
 		b := st.HealthState().Bounces
 		maps.DeleteFunc(b, func(_ string, t time.Time) bool { return at.Sub(t) > health.BounceWindow })
-		b[addr] = at.UTC()
+		if at.After(b[addr]) { // one that is tried again may be older
+			b[addr] = at.UTC()
+		}
 		return nil
 	})
-	if err != nil {
-		d.log.Error("bounce not recorded", "remailer", addr, "err", err)
-	}
 }
 
 // notify mails the operator (health.notify) about the checks that are due
