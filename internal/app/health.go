@@ -146,20 +146,34 @@ func (d *Daemon) Health(ctx context.Context, now time.Time) *health.Report {
 	return r
 }
 
+// resumeAfter is longer than any two pings are apart (ping_interval <= 12h).
+const resumeAfter = 24 * time.Hour
+
 // markStart sets the time from which the pings sent before it count,
 // at the start of run: now, unless no reply came since the last start.
 // So a daemon that restarts again and again still sees replies missing.
+// A pause of more than resumeAfter, in which no ping was sent, is remembered:
+// the remailers' answers and confs don't age in it (§8.4).
 func (d *Daemon) markStart(now time.Time) {
 	lastReply, _ := d.st.ReplyStatus()
+	last := d.st.LastPing()
+	paused := !last.IsZero() && now.Sub(last) > resumeAfter
 	err := d.st.Update(func(st *store.State) error {
 		hs := st.HealthState()
 		if hs.ReplyClock.IsZero() || lastReply.After(hs.ReplyClock) || hs.ReplyClock.After(now) {
 			hs.ReplyClock = now.UTC()
 		}
+		if paused {
+			for _, r := range st.Remailers {
+				r.PauseFrom, r.PauseTo = last, now.UTC()
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		d.log.Error("start time not saved", "err", err)
+	} else if paused {
+		d.log.Info("no ping was sent for long: answers and confs don't age in that time", "since", last)
 	}
 }
 

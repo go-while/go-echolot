@@ -120,6 +120,10 @@ type Remailer struct {
 	NewConf         *Conf           `json:"new_conf,omitempty"`  // a conf with other caps, from one reply so far (design §9.2)
 	ConfAsked       time.Time       `json:"conf_asked,omitzero"` // when it was last asked for a second one like NewConf
 	Keys            map[string]*Key `json:"keys,omitempty"`      // by keyid
+	// PauseFrom and PauseTo are the last long time in which the pinger
+	// didn't run: what is older than it ages without it (§8.4).
+	PauseFrom time.Time `json:"pause_from,omitzero"`
+	PauseTo   time.Time `json:"pause_to,omitzero"`
 }
 
 // Conf is a remailer's last accepted remailer-conf reply.

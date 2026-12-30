@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-while/go-echolot/internal/config"
 	"github.com/go-while/go-echolot/internal/health"
+	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/mailout"
 	"github.com/go-while/go-echolot/internal/output"
 	"github.com/go-while/go-echolot/internal/replies"
@@ -462,6 +463,56 @@ func TestReplyClock(t *testing.T) {
 	h.restart()
 	h.d.markStart(h.clock.Now())
 	h.wantCheck("ping_replies", health.OK, "last reply 1h ago")
+}
+
+// TestStartAfterPause: a time in which the pinger didn't run doesn't make the
+// remailers' keys and confs too old, also when it starts twice, or first with
+// a clock that is wrong.  A key that was silent before stays silent.
+func TestStartAfterPause(t *testing.T) {
+	const addr = "yamn@virebent.art"
+	day := 24 * time.Hour
+	for _, silent := range []bool{false, true} {
+		h, old, next := healthHarness(t)
+		asked := h.clock.Now().Add(-time.Hour)
+		h.st.Update(func(st *store.State) error {
+			r := st.Remailers[addr]
+			r.Conf.LastUpdate = asked
+			k := r.Keys[next]
+			k.State, k.FirstSeen = store.KeyStateActive, asked
+			k.ProvenAt, k.AnsweredAt = asked, asked
+			if silent {
+				k.AnsweredAt = asked.Add(-2 * day)
+			}
+			r.Keys[old].AnsweredAt = asked
+			return nil
+		})
+		h.st.AddPing(store.Ping{Addr: addr, KeyID: old, Sent: h.clock.Now()})
+		h.clock.Advance(6 * day)
+		for _, wrong := range []time.Duration{30 * day, 0, 0} {
+			h.restart()
+			h.d.markStart(h.clock.Now().Add(wrong))
+		}
+		h.d.Daily(h.clock.Now())
+		want := next
+		if silent {
+			want = old
+		}
+		h.st.View(func(st *store.State) {
+			r := st.Remailers[addr]
+			if k := keys.Publishable(r, h.clock.Now(), true); k == nil || k.KeyID != want || r.Conf == nil || !r.Conf.LastUpdate.Equal(asked) {
+				t.Errorf("silent %v: published %+v, want %s; conf %+v", silent, k, want, r.Conf)
+			}
+			if k := keys.Publishable(r, h.clock.Now().Add(5*day), true); k != nil {
+				t.Errorf("silent %v: 5 days later still %s", silent, k.KeyID)
+			}
+			// Only the start with the wrong clock.
+			r.PauseFrom, r.PauseTo = asked, h.clock.Now().Add(30*day)
+			keys.Expire(st, h.clock.Now(), h.cfg.Keys)
+			if !r.PauseTo.IsZero() || r.Conf != nil {
+				t.Errorf("silent %v: a pause in the future stays: %+v", silent, r)
+			}
+		})
+	}
 }
 
 // TestPeerFuture: a peer's Generated: in the future counts as the time
