@@ -30,6 +30,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-while/go-echolot/internal/peerhttp"
 	"github.com/go-while/go-echolot/internal/replies"
@@ -45,6 +47,7 @@ const (
 	maxKeys  = 8
 	maxNames = 20
 	maxName  = 32
+	maxError = 300 // bytes of an error that can hold a server's text
 )
 
 func main() {
@@ -158,21 +161,37 @@ func read(src, name string) ([]byte, error) {
 	req.Header.Set("User-Agent", "go-echolot-mlistdiff")
 	resp, err := peerhttp.Client(fetchTimeout).Do(req)
 	if err != nil {
-		return nil, err
+		return nil, clean(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		// not resp.Status: its text is the server's, and goes to a terminal
+		// not resp.Status: its text is the server's
 		return nil, fmt.Errorf("%s: %d %s", u, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFile+1))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", u, err)
+		return nil, fmt.Errorf("%s: %w", u, clean(err))
 	}
 	if len(data) > maxFile {
 		return nil, fmt.Errorf("%s: larger than %d bytes", u, maxFile)
 	}
 	return data, nil
+}
+
+// clean cuts err and replaces what isn't printable: it can hold what the
+// server sent, such as the names in a certificate that isn't valid, and goes
+// to a terminal and into the log that -summary reads.
+func clean(err error) error {
+	s := err.Error()
+	if len(s) > maxError {
+		s = s[:maxError] + "..."
+	}
+	return errors.New(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, s))
 }
 
 type bounds struct {
