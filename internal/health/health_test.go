@@ -119,8 +119,8 @@ func TestOthers(t *testing.T) {
 	if c := Disk("results", 1, 1, nil); c.Name != "disk_results" {
 		t.Errorf("name %q", c.Name)
 	}
-	want(t, PeerKeys(nil, nil), OK, "no disagreements")
-	want(t, PeerKeys([]string{"mixmin: a@b ours 1, theirs 2"}, []string{"frell"}), OK, "theirs 2; not compared (stale): frell")
+	want(t, PeerKeys(nil, nil, nil), OK, "no disagreements")
+	want(t, PeerKeys([]string{"mixmin: a@b ours 1, theirs 2"}, []string{"frell"}, nil), OK, "theirs 2; not compared (stale): frell")
 }
 
 func TestList(t *testing.T) {

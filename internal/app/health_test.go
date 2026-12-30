@@ -324,6 +324,16 @@ func TestHealthPeers(t *testing.T) {
 		}
 	})
 
+	// A fresh mlist2 alone doesn't make the old key comparison current.
+	ringUp = false
+	h.d.CheckPeers(context.Background(), now)
+	if got := h.checks()["key_agreement"].Detail; got != "no disagreements; not compared (stale): stale, down; not compared (pubring.mix not fetched): fresh" {
+		t.Errorf("after pubring failure: %s", got)
+	}
+	ringUp = true
+	h.d.CheckPeers(context.Background(), now)
+	h.wantCheck("key_agreement", health.OK, "fresh: yamn@virebent.art ours "+real)
+
 	// fresh goes down: it ages from its last good fetch, over a restart.
 	up = false
 	h.clock.Advance(25 * time.Hour)
@@ -340,7 +350,7 @@ func TestHealthPeers(t *testing.T) {
 	up, ringUp, now = true, false, h.clock.Now()
 	h.d.CheckPeers(context.Background(), now)
 	h.wantCheck("peer_fresh", health.OK, "generated 1h ago")
-	h.wantCheck("key_agreement", health.OK, "no disagreements")
+	h.wantCheck("key_agreement", health.OK, "not compared (pubring.mix not fetched): fresh")
 	// A peer taken out of the config is forgotten.
 	h.cfg.Peers = h.cfg.Peers[:1]
 	h.restart()
