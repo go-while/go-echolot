@@ -32,6 +32,9 @@ const MaxSitename = 128
 // re-signed.
 const maxSignInterval = time.Hour
 
+// ConfMaxAge is how long a remailer's conf is kept after its last update.
+const ConfMaxAge = 5 * 24 * time.Hour // E:Storage/File.pm:1589-1594
+
 // signableFiles are the output files signing.files may name.
 var signableFiles = []string{"pubring.mix", "type2.list", "mlist2.txt", "mlist.txt"}
 
@@ -62,7 +65,7 @@ func (c *Config) Validate() error {
 	}
 	if required(p.OperatorAddress, "pinger.operator_address") {
 		check(isBareAddress(p.OperatorAddress),
-			"pinger.operator_address must be a plain address like remops@example.org, not %q", p.OperatorAddress)
+			"pinger.operator_address must be a plain ASCII address like remops@example.org, not %q", p.OperatorAddress)
 	}
 
 	errs = append(errs, c.validatePaths()...)
@@ -90,6 +93,14 @@ func (c *Config) Validate() error {
 	k := c.Keys
 	check(k.Retention > 0 && k.Retention <= 30*24*time.Hour,
 		"keys.retention must be more than 0 and at most 720h (keys go 30 days after they were last seen), not %s", k.Retention)
+	check(c.Schedule.ConfRequestInterval <= ConfMaxAge/2,
+		"schedule.conf_request_interval must be at most %s: requests can be nearly two intervals apart and a conf expires after %s",
+		formatDuration(ConfMaxAge/2), formatDuration(ConfMaxAge))
+	if k.Retention > 0 {
+		check(c.Schedule.KeyRequestInterval <= k.Retention/2,
+			"schedule.key_request_interval must be at most half of keys.retention (at most %s): requests can be nearly two intervals apart",
+			formatDuration(k.Retention/2))
+	}
 	check(k.RotationWindow > 0, "keys.rotation_window must be more than 0, not %s", k.RotationWindow)
 	check(k.Quarantine > 0, "keys.quarantine must be more than 0, not %s", k.Quarantine)
 	check(k.MinSightings >= 1, "keys.min_sightings must be at least 1, not %d", k.MinSightings)
@@ -285,8 +296,11 @@ func checkPingerAddress(addr, delim string) error {
 	return nil
 }
 
-// isBareAddress reports whether s is an address without a display name.
+// isBareAddress reports whether s is a plain address for an ASCII request body.
 func isBareAddress(s string) bool {
+	if strings.ContainsFunc(s, func(r rune) bool { return r > 127 }) {
+		return false
+	}
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Name == "" && a.Address == s && !strings.ContainsAny(s, "<>")
 }
