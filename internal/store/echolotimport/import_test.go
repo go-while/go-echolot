@@ -171,6 +171,26 @@ func TestImport(t *testing.T) {
 	}
 }
 
+// TestImportTwice: also when the first import had only suggestions.
+func TestImportTwice(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "metadata.json")
+	os.WriteFile(file, []byte(`{"version":1,"secret":"0123456789abcdef0123456789abcdef","addresses_maxid":0,"addresses":{},"remailers":{},
+		"prospective_addresses":{"yamn3@mixmin.net":["1792500000; reliable-caps-reply-type2; yamn@mixmin.net"]}}`), 0o600)
+	st, err := store.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	opt := Options{Metadata: file, DataDir: dir, Now: now}
+	if rep, err := Import(st, opt); err != nil || rep.Suggestions != 1 {
+		t.Fatalf("%+v, %v", rep, err)
+	}
+	if _, err := Import(st, opt); err == nil {
+		t.Error("a second import was accepted")
+	}
+}
+
 func TestImportNickMismatch(t *testing.T) {
 	opt, ks := echolotDir(t)
 	var md map[string]any

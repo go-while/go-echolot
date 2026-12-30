@@ -138,9 +138,9 @@ func Import(st *store.Store, opt Options) (*Report, error) {
 		return nil, fmt.Errorf("%s: Echolot metadata version %d, want 1", opt.Metadata, md.Version)
 	}
 	var empty bool
-	st.View(func(s *store.State) { empty = len(s.Remailers) == 0 && s.MaxID == 0 })
+	st.View(func(s *store.State) { empty = len(s.Remailers) == 0 && s.MaxID == 0 && len(s.Prospective) == 0 })
 	if !empty {
-		return nil, errors.New("the state dir already has remailers; import into a new one")
+		return nil, errors.New("the state dir already has remailers or suggestions; import into a new one")
 	}
 	rep := &Report{}
 	now := opt.Now.UTC()
