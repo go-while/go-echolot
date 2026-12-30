@@ -237,6 +237,12 @@ func TestApprove(t *testing.T) {
 		t.Errorf("pending changed: %v", st.Pending)
 	}
 
+	// nor one that mlist2.txt would cut to another one's
+	ApplyConfReply(st, rem, conf("abcdefghijklm", "yamn4@mixmin.net"), now.Add(-time.Hour), now, now, cfg)
+	if _, err := Approve(st, rem.Address, "abcdefghijklm", now); err == nil || rem.Nick != "yamn4" {
+		t.Errorf("13 characters: %v, nick %s", err, rem.Nick)
+	}
+
 	// approving a key without a pending change; errors
 	k := st.Remailers["yamn@mixmin.net"].Keys["47c15db37d0d840b1f5ad4274384be22"]
 	k.State = store.KeyStateRejected

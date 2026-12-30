@@ -206,7 +206,8 @@ func names(rem *store.Remailer, pc store.PendingChange, what string) bool {
 // its new keyid or nick (the CLI's approve).  The operator has to name it:
 // whoever saw a request can add another change at any time.  With no
 // such change, a keyid of a quarantined or rejected key makes that key
-// active.  A nick pinned to another remailer can't be approved.
+// active.  A nick pinned to another remailer, or longer than MaxNickLen, can't
+// be approved.
 func Approve(st *store.State, address, what string, now time.Time) ([]Result, error) {
 	rem := findRemailer(st, address)
 	if rem == nil {
@@ -232,6 +233,8 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 		r.KeyID = pc.New
 	} else if o := nickOwner(st, pc.New, rem); o != nil {
 		return nil, fmt.Errorf("nick %s is pinned to %s: change that first", pc.New, o.Address)
+	} else if len(pc.New) > MaxNickLen {
+		return nil, fmt.Errorf("nick %s is longer than %d characters: mlist2.txt would cut it", pc.New, MaxNickLen)
 	}
 	r.Reason = "approved by the operator: " + applyChange(st, removePending(st, i))
 	return []Result{r}, nil
