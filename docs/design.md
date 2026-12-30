@@ -350,7 +350,7 @@ Retention:
 
 | What | When it goes | Echolot comparison |
 |---|---|---|
-| Keys | removed 50 d after `LastSeen` (§8.4); one that was never proven also when it is expired **and** `LastSeen` is older than `keys.retention` (5 d, as `expire_keys`) | Echolot: 5 d after last seen, regardless of date |
+| Keys | removed 50 d after `LastSeen` or the newest ping it answered (§8.4); one that was never proven also when it is expired **and** `LastSeen` is older than `keys.retention` (5 d, as `expire_keys`) | Echolot: 5 d after last seen, regardless of date |
 | Confs | expire after 5 d unless `DontExpire` or an active key answered a ping sent in the last 5 d | nearly as `E:Storage/File.pm:1589-1594` |
 | Pings | expire after 12 d by `Sent` | **not** deleted with their key (see §2.1-5, §8.5) |
 | Thesaurus | 21 d | |
@@ -786,7 +786,7 @@ N = period / 5 min, session = floor(t / period)
 3. So is one that hasn't answered a ping for 5 days (`AnswerMaxAge`, as long as a conf is kept), unless `keys.require_proof` or the remailer's `pingit` is off: nobody knows then whether anybody still has it. A time in which the pinger itself didn't run (at its start, when the last ping was sent more than 24 h ago) doesn't count in 2 and 3, nor for the age of a conf (`PauseFrom`, `PauseTo`): otherwise a pinger that comes back after a week would drop all confs and publish a keyring with only the remailers that answered first.
 
 - yamn lists only its newest key, so in normal operation this equals Echolot's choice (newest `last_update`, `E:Stats.pm:813-819`). It can differ when an operator goes back to an older key, when replies come late, and when somebody else answers our requests.
-- `LastSeen` and the dates don't decide, because whoever saw a request can list an old key again, with new dates too (§9.2), and yamn answers pings to a key for `key_grace` (28 days) after it expired. For the same reason a proven key is kept until 50 days after `LastSeen`: until yamn has deleted it (14 + 28 days after it was made, at midnight, by default, and a request can be 7 days old when it is answered), it mustn't be taken for a new one.
+- `LastSeen` and the dates don't decide, because whoever saw a request can list an old key again, with new dates too (§9.2), and yamn answers pings to a key for `key_grace` (28 days) after it expired. For the same reason a proven key is kept until 50 days after `LastSeen`, or after the newest ping it answered was sent, if that is later: until yamn has deleted it (14 + 28 days after it was made, at midnight, by default, and a request can be 7 days old when it is answered), it mustn't be taken for a new one.
 - If an operator restores an older secring, the older key is published again once the newer one has been silent for a day.
 
 **Pingable(rem):** all keys, active or quarantined, whose dates are valid and which were listed within `keys.retention` or answered a ping sent in the last 5 days (`AnswerMaxAge`). So a key that answers is pinged and published on when the remailer's key replies stop coming. At most 16 (2 × `MaxKeys`), the newest first. During yamn's ~48 h rotation overlap (§9.2) both keys are pinged, as Echolot does, but only pings to the one chosen by Publishable count in the stats.

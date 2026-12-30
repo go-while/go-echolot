@@ -9,7 +9,7 @@ import (
 )
 
 // Expire is the daily job (§5.1 retention, §8.5 states):
-//   - a key goes KeyMaxAge after LastSeen, one that was never proven also
+//   - a key goes KeyMaxAge after LastSeen or the newest ping it answered, one that was never proven also
 //     when it has expired and LastSeen is older than cfg.Retention;
 //   - a conf goes ConfMaxAge after its LastUpdate unless DontExpire or an
 //     active key answered a ping sent within AnswerMaxAge;
@@ -37,7 +37,7 @@ func Expire(st *store.State, now time.Time, cfg config.Keys) []Result {
 			age := now.Sub(k.LastSeen)
 			expired := !now.Before(k.Expires.End())
 			switch {
-			case age > KeyMaxAge:
+			case age > KeyMaxAge && now.Sub(k.AnsweredAt) > KeyMaxAge:
 				res = append(res, Result{Address: a, KeyID: k.KeyID, Decision: Expired, Reason: "not seen for 50 days"})
 			case age > cfg.Retention && expired && !Proven(k):
 				res = append(res, Result{Address: a, KeyID: k.KeyID, Decision: Expired, Reason: "expired and not seen within retention"})
