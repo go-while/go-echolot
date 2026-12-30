@@ -611,18 +611,24 @@ func (d *Daemon) Daily(at time.Time) {
 	}
 }
 
-// Commands runs the spooled commands.
+// Commands runs the spooled commands.  Those it hasn't started when the
+// daemon stops stay in the spool for the next start.
 func (d *Daemon) Commands(ctx context.Context, at time.Time) {
 	cmds, errs := ReadSpool(d.cfg.Paths.StateDir)
 	for _, err := range errs {
 		d.log.Warn("command spool", "err", err)
 	}
 	for _, c := range cmds {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := c.Start(); err != nil { // at most once, even after a crash
 			d.log.Error("command spool", "err", err)
 			continue
 		}
 		d.Command(ctx, c.Command, at)
+		// Each command may take a tick, so several would outlast the watchdog.
+		sdnotify.Notify(sdnotify.Watchdog)
 		if err := c.Done(); err != nil {
 			d.log.Error("command spool", "err", err)
 		}
