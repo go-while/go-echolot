@@ -151,9 +151,9 @@ func TestDeliver(t *testing.T) {
 	if len(files) != 1 {
 		t.Errorf("Maildir: %v", files)
 	}
-	stdin = strings.NewReader(strings.Repeat("x", 2<<20))
-	if code, _, _ := runCmd("deliver", "--config", cfg); code != 65 {
-		t.Errorf("oversized: exit %d, want 65", code)
+	stdin = strings.NewReader(strings.Repeat("x", 2<<20)) // left to the scanner: no bounce
+	if code, _, _ := runCmd("deliver", "--config", cfg); code != 0 {
+		t.Errorf("oversized: exit %d, want 0", code)
 	}
 	if code, _, _ := runCmd("deliver", "--config", filepath.Join(t.TempDir(), "nosuch.ini")); code != 75 {
 		t.Errorf("no config: exit %d, want 75", code)

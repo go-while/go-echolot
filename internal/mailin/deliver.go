@@ -16,42 +16,35 @@ import (
 	"github.com/go-while/go-echolot/internal/fileutil"
 )
 
-// Errors of Deliver that retrying won't fix.
-var (
-	ErrTooLarge     = errors.New("mail is larger than the limit")
-	ErrBadRecipient = errors.New("original recipient has control characters or is too long")
-)
-
 // maxRcpt keeps the added header line well under 998 bytes.
 const maxRcpt = 900
 
 // Deliver writes the mail read from r into maildir (`go-echolot deliver`
 // from .forward, §10.1 b) and returns the new file's path in new/.
 //
-// It reads at most MaxSize bytes, writes tmp/<unique> (0600), fsyncs it,
-// links it into new/ and fsyncs new/: the scanner never sees a partial
-// file.  A leading mbox "From " line, which Postfix's local(8) adds for
-// commands, is dropped.  If env("ORIGINAL_RECIPIENT") is set (Postfix;
-// else env("RECIPIENT")), "X-Original-To: <value>" is prepended unless
-// the mail already has an X-Original-To with that value; a sender's own
-// X-Original-To must not hide the real recipient.  The cur/, new/ and
-// tmp/ directories are created (0700) if missing.  env may be nil.
+// It writes tmp/<unique> (0600), fsyncs it, links it into new/ and fsyncs
+// new/: the scanner never sees a partial file.  A mail over MaxSize is cut
+// one byte after that, so the scanner sets it aside as oversized.  Of a
+// smaller one, a leading mbox "From " line, which Postfix's local(8) adds
+// for commands, is dropped.  If env("ORIGINAL_RECIPIENT") is set (Postfix; else
+// env("RECIPIENT")), "X-Original-To: <value>" is prepended unless the mail
+// already has an X-Original-To with that value; a sender's own
+// X-Original-To must not hide the real recipient.  A value with control
+// characters or over maxRcpt is left out.  The cur/, new/ and tmp/
+// directories are created (0700) if missing.  env may be nil.
 //
-// Exit codes for the command (sysexits.h): ErrTooLarge and
-// ErrBadRecipient are permanent, exit 65 (EX_DATAERR) and the MTA
-// bounces; any other error is local trouble (disk full, permissions),
-// exit 75 (EX_TEMPFAIL) and the MTA keeps the mail queued and retries.
-// Better still, set the MTA's own size limit (Postfix message_size_limit)
-// below MaxSize so oversized mail is refused during SMTP.
+// An error is always local trouble (disk full, permissions), never the
+// mail: for that the MTA would send a bounce, to whatever sender the mail
+// names.  Better still, set the MTA's own size limit (Postfix
+// message_size_limit) to MaxSize, so larger mail is refused during SMTP.
 func Deliver(maildir string, r io.Reader, env func(string) string, now time.Time) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxSize+1))
 	if err != nil {
 		return "", fmt.Errorf("deliver: reading mail: %w", err)
 	}
 	if len(data) > MaxSize {
-		return "", ErrTooLarge
-	}
-	if bytes.HasPrefix(data, []byte("From ")) {
+		_, _ = io.Copy(io.Discard, r) // the MTA wants to write all of it
+	} else if bytes.HasPrefix(data, []byte("From ")) {
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
 			data = data[i+1:]
 		}
@@ -63,20 +56,15 @@ func Deliver(maildir string, r io.Reader, env func(string) string, now time.Time
 	if rcpt == "" {
 		rcpt = env("RECIPIENT")
 	}
-	if rcpt != "" {
-		if len(rcpt) > maxRcpt || strings.ContainsFunc(rcpt, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return "", ErrBadRecipient
+	if len(rcpt) > maxRcpt || strings.ContainsFunc(rcpt, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		rcpt = ""
+	}
+	if rcpt != "" && !hasHeader(data, "X-Original-To", rcpt) {
+		eol := "\n"
+		if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+			eol = "\r\n"
 		}
-		if !hasHeader(data, "X-Original-To", rcpt) {
-			eol := "\n"
-			if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
-				eol = "\r\n"
-			}
-			data = append([]byte("X-Original-To: "+rcpt+eol), data...)
-		}
-		if len(data) > MaxSize {
-			return "", ErrTooLarge
-		}
+		data = append([]byte("X-Original-To: "+rcpt+eol), data...)
 	}
 
 	for _, sub := range []string{"cur", "new", "tmp"} {

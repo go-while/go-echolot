@@ -131,9 +131,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) error {
 	return d.Run(ctx, hup)
 }
 
-// cmdDeliver writes stdin into the Maildir.  The exit status tells the
-// MTA what to do: 65 (EX_DATAERR) bounces a mail we will never take, 75
-// (EX_TEMPFAIL) makes it try again later.
+// cmdDeliver writes stdin into the Maildir.  Exit status 75 (EX_TEMPFAIL)
+// makes the MTA try again later.
 func cmdDeliver(args []string, stdout, stderr io.Writer) error {
 	cfg, rest, err := loadConfig("deliver", args, stderr)
 	if err != nil {
@@ -146,9 +145,6 @@ func cmdDeliver(args []string, stdout, stderr io.Writer) error {
 		return usageError(stderr, "deliver", rest[0])
 	}
 	if _, err := mailin.Deliver(cfg.Paths.Maildir, stdin, os.Getenv, time.Now()); err != nil {
-		if errors.Is(err, mailin.ErrTooLarge) || errors.Is(err, mailin.ErrBadRecipient) {
-			return &exitError{65, err}
-		}
 		return &exitError{75, err}
 	}
 	return nil
