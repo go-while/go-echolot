@@ -214,7 +214,14 @@ func (d *Daemon) chainSections(rows []output.Row, at time.Time) (pub, priv outpu
 			rems[i] = chain.Remailer{Addr: r.Address, Nick: r.Nick, ListIt: r.ListIt,
 				Reliability: r.Stats.Reliability, Latency: r.Stats.Latency}
 		}
-		d.chainRes = chain.Evaluate(d.st.ChainPings(at.Add(-chain.Window)), rems, at)
+		ps := d.st.ChainPings(at.Add(-chain.Window))
+		d.st.View(func(st *store.State) {
+			ps = slices.DeleteFunc(ps, func(p store.ChainPing) bool {
+				r := st.Remailers[p.A]
+				return p.Status == store.PingOut && r != nil && r.Pauses.Contains(p.Sent)
+			})
+		})
+		d.chainRes = chain.Evaluate(ps, rems, at)
 		d.chainAt, d.chainFor = at, listed
 		if n := len(d.chainRes.Broken); n > 0 {
 			d.log.Info("broken chains", "count", n)

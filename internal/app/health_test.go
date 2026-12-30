@@ -506,12 +506,140 @@ func TestStartAfterPause(t *testing.T) {
 				t.Errorf("silent %v: 5 days later still %s", silent, k.KeyID)
 			}
 			// Only the start with the wrong clock.
-			r.PauseFrom, r.PauseTo = asked, h.clock.Now().Add(30*day)
+			r.Pauses = store.Pauses{{From: asked, To: h.clock.Now().Add(30 * day)}}
 			keys.Expire(st, h.clock.Now(), h.cfg.Keys)
-			if !r.PauseTo.IsZero() || r.Conf != nil {
+			if len(r.Pauses) != 0 || r.Conf != nil {
 				t.Errorf("silent %v: a pause in the future stays: %+v", silent, r)
 			}
 		})
+	}
+}
+
+// TestSilence: while no ping of any remailer comes back, or none can be sent,
+// the stats stay as they are, and the keys and TTLs too, whatever the daily job
+// or a restart does.  Afterwards the pings of that time don't count.
+func TestSilence(t *testing.T) {
+	for _, sent := range []bool{true, false} {
+		h, real, _ := healthHarness(t)
+		nicks := []string{"bbb", "ccc"}
+		h.st.Update(func(st *store.State) error {
+			for _, nick := range nicks {
+				r, _ := st.AddRemailer(nick+"@example.org", h.clock.Now())
+				k := *st.Remailers["yamn@virebent.art"].Keys[real]
+				k.Nick, k.Address, k.Expires = nick, r.Address, k.Expires.AddDays(90)
+				r.Nick, r.PingIt, r.ShowIt, r.Fetch, r.Keys = nick, true, true, true, map[string]*store.Key{real: &k}
+				r.Conf = &store.Conf{Nick: nick, Caps: "$remailer{\"" + nick + "\"} = \"<" + r.Address + ">\";", LastUpdate: h.clock.Now()}
+			}
+			return nil
+		})
+		ping := func(nick string) store.Ping {
+			p, _ := h.st.AddPing(store.Ping{Addr: nick + "@example.org", KeyID: real, Counted: true, Sent: h.clock.Now()})
+			return p
+		}
+		answer := func(nick string) {
+			p := ping(nick)
+			h.clock.Advance(time.Minute)
+			h.st.PingDone(p.ID, h.clock.Now(), 60)
+			h.st.Update(func(st *store.State) error {
+				st.Remailers[p.Addr].Keys[real].AnsweredAt = p.Sent
+				return nil
+			})
+		}
+		file := func(name string) string {
+			b, _ := os.ReadFile(filepath.Join(h.cfg.Paths.ResultsDir, name))
+			return string(b)
+		}
+		stats := func() string {
+			h.d.BuildStats(h.clock.Now())
+			return file("mlist2.txt")
+		}
+		silent := func(days int) {
+			before := file("mlist2.txt")
+			for i := range days * 12 {
+				for range 24 {
+					h.clock.Advance(5 * time.Minute)
+					h.d.Requests(context.Background(), h.clock.Now(), nil, false)
+				}
+				for _, nick := range nicks {
+					if p := ping(nick); !sent {
+						h.st.PingAborted(p.ID, "no mail")
+					}
+				}
+				if i%50 == 20 {
+					h.restart()
+					h.d.markStart(h.clock.Now())
+				}
+				h.d.BuildKeys(h.clock.Now())
+				if i%12 == 0 {
+					h.d.Daily(h.clock.Now())
+				}
+				if now := stats(); i >= 3 && now != before {
+					t.Fatalf("sent %v, after %d hours:\n%s\nbefore:\n%s", sent, 2*(i+1), now, before)
+				} else {
+					before = now
+				}
+				if ring := file("pubring.mix"); !strings.Contains(ring, "bbb") || !strings.Contains(ring, "ccc") {
+					t.Fatalf("sent %v, after %d hours:\n%s", sent, 2*(i+1), ring)
+				}
+			}
+		}
+		// The first ping comes back, those sent shortly before it don't.
+		recover := func() {
+			h.clock.Advance(time.Minute)
+			ping("bbb")
+			ping("ccc")
+			h.receive(h.ping("bbb@example.org", real))
+		}
+		answer("bbb")
+		answer("ccc")
+		stats()
+		if sent {
+			silent(14) // longer than the journal remembers the last reply
+		} else {
+			silent(55) // longer than a key is kept
+		}
+		recover()
+		if !sent {
+			answer("ccc") // or its key goes now
+		}
+		stats()
+		silent(4)
+		h.st.View(func(st *store.State) {
+			if r := st.Remailers["ccc@example.org"]; r.Status != store.StatusActive || r.TTL < store.DefaultTTL-2 || r.Conf == nil {
+				t.Errorf("sent %v: %+v", sent, r)
+			}
+		})
+		recover()
+		answer("bbb")
+		answer("ccc")
+		for l := range strings.Lines(stats()) {
+			for _, nick := range nicks {
+				if strings.HasPrefix(l, nick+" ") && !strings.Contains(l, "100.0%") {
+					t.Errorf("sent %v, the pings of the outage count: %s", sent, l)
+				}
+			}
+		}
+		// Who is silent alone goes.
+		for range 6 * 4 {
+			h.clock.Advance(6 * time.Hour)
+			ping("ccc")
+			answer("bbb")
+			stats()
+		}
+		h.d.BuildKeys(h.clock.Now())
+		if ring := file("pubring.mix"); strings.Contains(ring, "ccc") || !strings.Contains(ring, "bbb") {
+			t.Errorf("sent %v:\n%s", sent, ring)
+		}
+		// When the only one that answers stops too, the stats say so.
+		h.st.Update(func(st *store.State) error {
+			st.Remailers["ccc@example.org"].Keys[real].LastSeen = h.clock.Now()
+			return nil
+		})
+		ping("bbb")
+		h.clock.Advance(8 * time.Hour)
+		if n := h.d.BuildStats(h.clock.Now()); n != 0 {
+			t.Errorf("sent %v: the stats of one that is silent alone: %d failed", sent, n)
+		}
 	}
 }
 

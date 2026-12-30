@@ -13,7 +13,7 @@ import (
 //     when it has expired and LastSeen is older than cfg.Retention;
 //   - a conf goes ConfMaxAge after its LastUpdate unless DontExpire or an
 //     active key answered a ping sent within AnswerMaxAge;
-//   - a pause of the pinger that ends in the future goes;
+//   - a pause goes KeyMaxAge after its end, or if that is in the future;
 //   - a suggestion goes SuggestionMaxAge after its time, or when its
 //     address became known;
 //   - a pending change goes when its remailer or its new key is gone; an
@@ -30,9 +30,9 @@ func Expire(st *store.State, now time.Time, cfg config.Keys) []Result {
 	slices.Sort(addrs)
 	for _, a := range addrs {
 		rem := st.Remailers[a]
-		if rem.PauseTo.After(now.Add(time.Hour)) { // the clock was wrong at the start
-			rem.PauseFrom, rem.PauseTo = time.Time{}, time.Time{}
-		}
+		rem.Pauses = slices.DeleteFunc(rem.Pauses, func(p store.Pause) bool {
+			return now.Sub(p.To) > KeyMaxAge || p.To.After(now.Add(time.Hour)) // the clock was wrong
+		})
 		for _, k := range sortedKeys(rem) {
 			age := now.Sub(k.LastSeen)
 			expired := !now.Before(k.Expires.End())

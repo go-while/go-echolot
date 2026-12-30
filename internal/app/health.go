@@ -165,7 +165,7 @@ func (d *Daemon) markStart(now time.Time) {
 		}
 		if paused {
 			for _, r := range st.Remailers {
-				r.PauseFrom, r.PauseTo = last, now.UTC()
+				r.Pauses.Add(last, now)
 			}
 		}
 		return nil
@@ -191,9 +191,53 @@ func writeStatus(dir string, r *health.Report) error {
 	return fileutil.WriteAtomic(filepath.Join(dir, StatusText), r.Text(), 0o644)
 }
 
-// replies checks that pings come back, and returns how many remailers are
-// pinged.
-func (d *Daemon) replies(now time.Time) (health.Check, int) {
+// silence reports whether no ping of any remailer has come back for so long that
+// it is most likely our own mail that doesn't work, and when the last one did.
+// At least two must have answered in the last day before that, or be pingable
+// if none ever did.  Unlike in replies, a restart changes nothing, nor that no
+// ping can be sent or that the keys end meanwhile.
+func (d *Daemon) silence(now time.Time) (last time.Time, silent bool) {
+	last, waiting := d.st.ReplyStatus()
+	n := 0
+	d.st.View(func(st *store.State) {
+		for _, r := range st.Remailers { // the journal forgets the reply after pingRetention
+			if t, _ := keys.AnsweredBefore(r, now); t.After(last) {
+				last = t
+			}
+		}
+		for _, r := range st.Remailers {
+			_, ok := keys.AnsweredBefore(r, last)
+			if last.IsZero() {
+				ok = len(keys.Pingable(r, now, d.cfg.Keys.Retention)) > 0
+			}
+			if ok && r.PingIt && r.Status != store.StatusDead && r.Status != store.StatusDisabled && r.Status != store.StatusNotARemailer {
+				n++
+			}
+		}
+	})
+	warn, crit := health.RepliesThresholds(d.cfg.Schedule.PingInterval)
+	return last, n >= health.MinPingable &&
+		(!waiting.IsZero() && now.Sub(waiting) > warn || !last.IsZero() && now.Sub(last) > crit)
+}
+
+// markSilence is silence, and remembers the time since the last reply as a
+// pause (§8.4).
+func (d *Daemon) markSilence(now time.Time) (last time.Time, silent bool) {
+	if last, silent = d.silence(now); silent && !last.IsZero() {
+		if err := d.st.Update(func(st *store.State) error {
+			for _, r := range st.Remailers {
+				r.Pauses.Add(last, now)
+			}
+			return nil
+		}); err != nil {
+			d.log.Error("pause not saved", "err", err)
+		}
+	}
+	return last, silent
+}
+
+// replies checks that pings come back.
+func (d *Daemon) replies(now time.Time) health.Check {
 	d.health.mu.Lock()
 	replyClock := d.health.started
 	d.health.mu.Unlock()
@@ -215,7 +259,7 @@ func (d *Daemon) replies(now time.Time) (health.Check, int) {
 	if !waiting.IsZero() && waiting.Before(replyClock) {
 		waiting = replyClock
 	}
-	return health.Replies(lastReply, waiting, pingable, d.cfg.Schedule.PingInterval, now), pingable
+	return health.Replies(lastReply, waiting, pingable, d.cfg.Schedule.PingInterval, now)
 }
 
 // HealthChecks runs the checks at now (design §10.2).
@@ -225,7 +269,6 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 	started, lastScan, behind, stErr, stRan := h.started, h.lastScan, h.behind, h.selfTestErr, h.selfTestRan
 	h.mu.Unlock()
 
-	replies, _ := d.replies(now)
 	sent, failed, limited := h.sends.Counts(now)
 	gen, genErr := readGenerated(filepath.Join(d.cfg.Paths.ResultsDir, "mlist2.txt"))
 
@@ -282,7 +325,7 @@ func (d *Daemon) HealthChecks(now time.Time) []health.Check {
 
 	checks := []health.Check{
 		health.Scan(lastScan, behind, started, now),
-		replies,
+		d.replies(now),
 		health.Sends(sent, failed, limited),
 		health.Mlist2(gen, genErr, d.cfg.Schedule.StatsInterval, started, now),
 		health.Keys(published, expiring),

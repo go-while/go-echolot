@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-while/go-echolot/internal/civil"
@@ -120,10 +121,37 @@ type Remailer struct {
 	NewConf         *Conf           `json:"new_conf,omitempty"`  // a conf with other caps, from one reply so far (design §9.2)
 	ConfAsked       time.Time       `json:"conf_asked,omitzero"` // when it was last asked for a second one like NewConf
 	Keys            map[string]*Key `json:"keys,omitempty"`      // by keyid
-	// PauseFrom and PauseTo are the last long time in which the pinger
-	// didn't run: what is older than it ages without it (§8.4).
-	PauseFrom time.Time `json:"pause_from,omitzero"`
-	PauseTo   time.Time `json:"pause_to,omitzero"`
+	Pauses          Pauses          `json:"pauses,omitempty"`
+}
+
+// Pauses are the times in which the pinger didn't run for long, or no ping of
+// any remailer came back: answers and confs don't age in them, and pings that
+// were sent then and are still out don't count (§8.4).
+type Pauses []Pause
+
+// Pause is one of them.
+type Pause struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// Add adds the time from from until now, as one with those it overlaps.
+func (ps *Pauses) Add(from, now time.Time) {
+	*ps = slices.DeleteFunc(*ps, func(p Pause) bool {
+		if p.To.Before(from) {
+			return false
+		}
+		if p.From.Before(from) {
+			from = p.From
+		}
+		return true
+	})
+	*ps = append(*ps, Pause{from.UTC(), now.UTC()})
+}
+
+// Contains reports whether t is in one of them.
+func (ps Pauses) Contains(t time.Time) bool {
+	return slices.ContainsFunc(ps, func(p Pause) bool { return !t.Before(p.From) && !t.After(p.To) })
 }
 
 // Conf is a remailer's last accepted remailer-conf reply.
