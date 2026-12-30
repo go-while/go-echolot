@@ -274,8 +274,10 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 		k.NewLine, k.NewLineAt = "", time.Time{}
 	}
 	r.pin(pk.Nick)
+	if k.Sightings > 1 { // the dates of a first line that no second reply said may be forged
+		k.MinCreated, k.MinExpires = minDates(k)
+	}
 	r.seen(k)
-	k.MinCreated, k.MinExpires = minDates(k)
 	k.Nick, k.Address, k.Version, k.Caps, k.Created, k.Expires = pk.Nick, pk.Address, pk.Version, pk.Caps, pk.Created, pk.Expires
 	if k.State == store.KeyStateQuarantined {
 		if activate(r.st, rem, k) {
@@ -368,7 +370,7 @@ func rotationProblem(cur *store.Key, created civil.Date, now time.Time, window t
 	return ""
 }
 
-// minDates returns the earliest dates k was stored with.  A rotation is judged
+// minDates returns the earliest dates kept for k (knownKey).  A rotation is judged
 // by them: once the remailer lists its next key, nobody contradicts who lists
 // the old one with later dates, to keep out the next.
 func minDates(k *store.Key) (created, expires civil.Date) {
