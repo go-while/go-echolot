@@ -222,18 +222,16 @@ func (d *Daemon) silence(now time.Time) (last time.Time, silent bool) {
 
 // markSilence is silence, and remembers the time since the last reply as a
 // pause (§8.4).
-func (d *Daemon) markSilence(now time.Time) (last time.Time, silent bool) {
+func (d *Daemon) markSilence(now time.Time) (last time.Time, silent bool, err error) {
 	if last, silent = d.silence(now); silent && !last.IsZero() {
-		if err := d.st.Update(func(st *store.State) error {
+		err = d.st.Update(func(st *store.State) error {
 			for _, r := range st.Remailers {
 				r.Pauses.Add(last, now)
 			}
 			return nil
-		}); err != nil {
-			d.log.Error("pause not saved", "err", err)
-		}
+		})
 	}
-	return last, silent
+	return last, silent, err
 }
 
 // replies checks that pings come back.
