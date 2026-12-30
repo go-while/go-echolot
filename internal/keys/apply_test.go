@@ -572,20 +572,23 @@ func TestNextKeyAfterForgedDates(t *testing.T) {
 }
 
 // TestForgedFirstDates: somebody lists the current key first, with an early
-// expiry.  Once two replies corrected it, a new key is no normal rotation.
+// expiry, and later again.  Once two replies corrected it, a new key is no normal
+// rotation.
 func TestForgedFirstDates(t *testing.T) {
-	st := newState()
 	addr, id := "yamn@virebent.art", pk(victorLine).KeyID
-	apply(st, addr, now.Add(-3*time.Hour), victorLine[:len(victorLine)-len("2026-10-31")]+now.Add(24*time.Hour).Format("2006-01-02"))
-	cur := st.Remailers[addr].Keys[id]
-	SetProven(cur, now)
-	apply(st, addr, now.Add(-2*time.Hour), victorLine)
-	apply(st, addr, now.Add(-time.Hour), victorLine)
-	if cur.Expires.String() != "2026-10-31" {
-		t.Fatalf("%+v", cur)
-	}
-	if res := apply(st, addr, now, victorNext); !hasResult(res, victorNextID, Quarantined, "is valid for another") {
-		t.Errorf("another key: %v", res)
+	forged := victorLine[:len(victorLine)-len("2026-10-31")] + now.Add(24*time.Hour).Format("2006-01-02")
+	for _, lines := range [][]string{
+		{forged, victorLine, victorLine, forged, forged, victorLine, victorLine},
+		{victorLine, forged, forged, victorLine, victorLine, victorLine, victorLine},
+	} {
+		st := newState()
+		for i, l := range lines {
+			apply(st, addr, now.Add(time.Duration(i-7)*time.Hour), l)
+		}
+		SetProven(st.Remailers[addr].Keys[id], now)
+		if res := apply(st, addr, now, victorNext); !hasResult(res, victorNextID, Quarantined, "is valid for another") {
+			t.Errorf("%v, another key: %v", lines, res)
+		}
 	}
 }
 
