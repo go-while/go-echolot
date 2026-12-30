@@ -302,7 +302,7 @@ type State struct {
 type Remailer struct {
     ID              int       // stable; appears in tokens and thesaurus names
     Address         string
-    Nick            string    // pinned nick ("" until first accepted conf)
+    Nick            string    // pinned nick ("" until the first accepted key or conf)
     Status          string    // "active" | "ttl timeout" | "dead" | "disabled: not a remailer" | "disabled"
     TTL             int       // default 5; -1 per conf request; reset on valid conf/key reply
     ResurrectionTTL int       // default 8; weekly checks while in "ttl timeout"
@@ -376,7 +376,7 @@ state_dir/
                    {"ev":"next","id":8}   first line after compaction: IDs aren't reused
   chainpings.jsonl (phase 3)
   commands/        CLI spool (§10.4)
-  thesaurus/       <id>.conf|key|help|adminkey (+ .meta.json with received time)
+  thesaurus/       <id>.conf|key|help|adminkey (mtime: when it was asked for)
   mail-errors/
   pinger.key       minisign secret key (phase 4), 0600
 ```
@@ -399,7 +399,7 @@ state_dir/
 
 - The daemon holds an exclusive non-blocking `flock` on `state_dir/lock`. A second instance fails with "already running (pid N)".
 - CLI commands:
-  - **read-only** commands (`status`, `keys`, `summary`, `check`) read `state.json` without the lock. Atomic renames guarantee a consistent snapshot.
+  - **read-only** commands (`status`, `keys`) read `state.json` without the lock. Atomic renames guarantee a consistent snapshot.
   - **mutating** commands try the lock. If the daemon isn't running they apply the change directly. Otherwise they drop a command file into `commands/` (written to a tmp name, then renamed) and send SIGHUP to the PID in `lock`. The daemon also polls `commands/` every 10 s. This keeps Echolot's `commands.txt` + HUP model (`E:Commands.pm:43-127`) without its single shared file.
 
 ### 5.5 Importing an Echolot data directory
@@ -424,7 +424,7 @@ Feasible.
 perl -MJSON::PP -e 'my $f=shift; my $c=do{local(@ARGV,$/)=($f);<>}; my $METADATA; eval $c; die $@ if $@;
   print JSON::PP->new->canonical->encode($METADATA)' ~/echolot/data/metadata > metadata.json
 go-echolot import-echolot --metadata metadata.json --datadir ~/echolot/data \
-  --thesaurus ~/echolot/results/thesaurus --state-dir /var/lib/go-echolot
+  --thesaurus ~/echolot/results/thesaurus
 ```
 
 (This export was tested with a Dumper file made the same way, [`testdata/echolot-import/fake-metadata`](../testdata/echolot-import/fake-metadata). The `eval` runs the operator's own file, which Echolot itself evaluates on every start.)
@@ -831,7 +831,7 @@ Rejections are logged with a reason and kept in the thesaurus.
 ### 9.2 Pinning and quarantine
 
 **Bindings:**
-- address ↔ nick is pinned at the first accepted conf (TOFU) or by the operator (`add <addr> --nick yamn`);
+- address ↔ nick is pinned at the first accepted key or conf (TOFU) or by the operator (`add <addr> yamn`);
 - nick uniqueness is enforced across all remailers.
 
 **Normal rotation** (accepted at once). yamn generates a new key when no key is "active", i.e. once the current key is within `expiringDays = 48` h of its expiry, rounded to midnight (`Y:keymgr/secret.go:366-409`; `Y:server.go:64-79, 112-120`). In non-daemon `-M` runs, the generation happens at the next start. So a new keyid K' for address A is accepted automatically if:
@@ -857,7 +857,7 @@ A remailer that really lost its secring therefore becomes usable again after ≤
 - Cost: a rotated key appears one ping round later, ≤ 2 h plus latency at the planned cadence. yamn's rotation overlap is ≥ 48 h, so clients keep the old key in the meantime. A new remailer is published after its first returned ping. A remailer that's down when it rotates isn't published with the new key until it answers, which is correct.
 - Limit: someone who controls the remailer's mailbox (or the remailer) can answer pings. That's owning the remailer, which no pinger can detect.
 - Quarantine still applies on top: an unexpected change needs both the 24 h quarantine (or approval) and a proven key.
-- `status.json` lists each key's `FirstSeen`, `ProvenAt` and `State`, so remailer operators can check what we publish for them. yamn remailers already warn about foreign keys in pingers' keyrings (yamn PR #67, see §9.7).
+- `go-echolot status` lists each key with its state, when it was first seen and when it was proven. yamn remailers already warn about foreign keys in pingers' keyrings (yamn PR #67, see §9.7).
 
 **Conf address mismatch** (Echolot added it immediately, `E:Conf.pm:149-153`): the reply is logged (and kept in the thesaurus) but changes nothing about the remailer, and its supported list is ignored. A remailer is its address: the old one drops out when its pings stop coming back, and one that moved is a new remailer, for the operator to `delete` the old (which frees its nick) and `add` the new. Other addresses in a key reply become suggestions (§9.3). Following such a reply, even after a quarantine, would let someone who reads our requests take over a remailer's place in the keyring: their address gets the requests and pings, so their key would be proven.
 
@@ -871,7 +871,7 @@ Echolot:
 
 **Recommendation: an operator-maintained list.**
 - `add`/`delete`/`enable`/`disable` CLI commands, with an optional nick pin.
-- Supported lists and foreign summary lines become `Suggestions`, shown in `status` and `summary` and never mailed.
+- Supported lists and foreign summary lines become `Suggestions`, shown in `status` and never mailed.
 
 Reasons:
 1. the supported list is derived from pingers' own pubrings (§2.2), so it adds no independent evidence;
@@ -1049,7 +1049,7 @@ These are merged in go-while/yamn and change what go-echolot has to do:
 
 ### 10.1 Deployment
 
-- **Account:** a dedicated user `pinger` with home `/var/lib/go-echolot`. The binaries `go-echolot` and `yamn` (fork ≥ c6d9a95) go in `/usr/local/bin`. Never run go-echolot as root: yamn ≥ d5f9d63 (PR #73) refuses to run as root, so no ping could be built and `yamn_selftest` goes crit.
+- **Account:** a dedicated user `pinger` with home `/var/lib/go-echolot`. The binaries `go-echolot` and `yamn` (fork ≥ c6d9a95) go in `/usr/local/bin`. Never run go-echolot as root: yamn ≥ d5f9d63 (PR #73) refuses to run as root, so no ping could be built and `yamn_selftest` goes crit. Run the commands as `pinger` too (`sudo -u pinger go-echolot add …`): the daemon can't read a `state.json` or a queued command that root wrote.
 - **Mail in.** No procmail is needed. Pick one:
   - (a) Postfix: `recipient_delimiter = +` plus `home_mailbox = Maildir/` (or a per-user `mailbox_command`-free local delivery). Everything for `pinger+*@domain` lands in `~pinger/Maildir/new`.
   - (b) Any MTA: `~pinger/.forward` = `"|/usr/local/bin/go-echolot deliver"`. `deliver` writes into the Maildir atomically and records `ORIGINAL_RECIPIENT`/`EXTENSION` from Postfix's environment as `X-Original-To`.
@@ -1234,30 +1234,25 @@ Other sections refer to config keys as `section.key` (e.g. `keys.require_proof`,
 
 Echolot-compatible verbs (`E:pingd` POD, `E:Commands.pm`):
 - `run` (replaces `start`; foreground; `--detach` is not provided because systemd handles that);
-- `stop`, `process` (= SIGHUP);
-- `add <addr> [--nick N]`, `delete`, `enable`, `disable`, `set showit|pingit|fetch=on|off <addr…>`;
-- `setremailercaps <addr> '<caps>'`, `deleteremailercaps <addr>`;
-- `getkeyconf [addr…]`, `sendpings [addr…]`, `sendchainpings a:b…`;
-- `buildstats`, `buildkeys`, `buildthesaurus`, `buildfromlines`;
-- `summary`, `dumpconf`.
+- `add <addr> [nick]`, `delete`, `enable`, `disable`, `set showit|pingit|fetch=on|off… <addr…>`;
+- `getkeyconf [addr…]`, `sendpings [addr…]`, `sendchainpings a:b…|all`;
+- `buildstats`, `buildkeys`, `dumpconf`.
 
 New verbs:
-- `status`, `keys [addr]`, `check`;
-- `approve <addr> [keyid|nick]`, `reject …`;
-- `suggestions`;
+- `status`, `keys <addr>`, `check`;
+- `approve <addr> [keyid|nick|key]`, `reject …`;
 - `import-echolot`;
 - `keygen`, `sign [--key FILE] [--valid DUR] FILE…`, `verify [--pub KEY|FILE] FILE…` (§9.5);
 - `deliver`;
-- `selftest`;
 - `version`.
 
 ### 10.5 Logging
 
 Structured `log/slog` with text output, to stderr (journald) or a file; levels debug/info/warn/error.
-- Every reply is logged with remailer, kind, token age and decision.
-- Every key decision is logged with keyid and reason.
-- A daily summary line per remailer covers sent, returned, reliability and latency (Echolot's `summary`, `E:pingd:616`).
+- Handled mail is logged at debug with kind, token age and the token's ID (the remailer's; 0 for pings and chain pings), rejected mail at info with the reason.
+- Key decisions are logged, with keyid and reason where there is one, and at most five rejected or quarantined keys per reply.
 - Keys, tokens, the secret and mail bodies are never logged.
+- The daemon keeps `log.file` open, so logrotate needs `copytruncate` for it.
 
 ---
 
