@@ -238,20 +238,22 @@ func stateCmd(verb string) func(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		defer st.Close()
-		var out []string
-		if daemonVerb {
+		var d *app.Daemon
+		if daemonVerb || verb == "approve" { // first: if it fails, nothing is changed yet
 			mailer, err := newMailer(cfg)
 			if err != nil {
 				return err
 			}
-			d, err := app.NewDaemon(cfg, st, mailer, log, nil)
-			if err != nil {
+			if d, err = app.NewDaemon(cfg, st, mailer, log, nil); err != nil {
 				return err
 			}
 			d.Version = versionString()
-			// Ctrl-C reaches only this process: sendmail has its own process group.
-			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-			defer stop()
+		}
+		// Ctrl-C reaches only this process: sendmail has its own process group.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		var out []string
+		if daemonVerb {
 			out = d.Command(ctx, c, now)
 		} else {
 			err := st.Update(func(s *store.State) error {
@@ -261,6 +263,9 @@ func stateCmd(verb string) func(args []string, stdout, stderr io.Writer) error {
 			})
 			if err != nil {
 				return err
+			}
+			if verb == "approve" {
+				d.Requests(ctx, now, rest[:1], true) // a new nick needs a new conf, as in Daemon.Command
 			}
 		}
 		failed := false
