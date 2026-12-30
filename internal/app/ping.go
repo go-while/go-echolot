@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-while/go-echolot/internal/health"
 	"github.com/go-while/go-echolot/internal/keys"
 	"github.com/go-while/go-echolot/internal/mailin"
 	"github.com/go-while/go-echolot/internal/mailout"
@@ -171,6 +170,7 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 		received = d.clock.Now()
 	}
 	latency := max(int64(received.Sub(p.Sent)/time.Second), 0)
+	d.markSilence(d.clock.Now()) // it ends with this ping
 	_, news, err := d.st.PingDone(p.ID, received, latency)
 	if err != nil {
 		return err // transient: try again
@@ -225,8 +225,8 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 // most likely our own mail doesn't work: the files stay as they are and get
 // old, instead of saying that every remailer fails.
 func (d *Daemon) BuildStats(at time.Time) (failed int) {
-	if c, pinged := d.replies(at); c.State != health.OK && pinged >= health.MinPingable {
-		d.log.Warn("stats not written: no replies to any pings", "check", c.Detail)
+	if last, silent := d.markSilence(at); silent {
+		d.log.Warn("stats not written: no replies to any pings", "since", last)
 		return 1
 	}
 	since := at.Add(-time.Duration(d.cfg.Stats.Days) * 24 * time.Hour)
@@ -236,6 +236,7 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 		nick, addr, caps string
 		showIt           bool
 		counted          func(store.Ping) bool
+		pauses           store.Pauses
 	}
 	var rems []rem
 	var htmlRems []output.Remailer
@@ -249,7 +250,7 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 				continue
 			}
 			ks := maps.Clone(r.Keys)
-			rems = append(rems, rem{r.Conf.Nick, r.Address, r.Conf.Caps, r.ShowIt, d.countedPing(ks, at)})
+			rems = append(rems, rem{r.Conf.Nick, r.Address, r.Conf.Caps, r.ShowIt, d.countedPing(ks, at), slices.Clone(r.Pauses)})
 		}
 	})
 	var rows []output.Row
@@ -258,7 +259,7 @@ func (d *Daemon) BuildStats(at time.Time) (failed int) {
 		var out []time.Time
 		var done []stats.Done
 		for _, p := range outs {
-			if r.counted(p) {
+			if r.counted(p) && !r.pauses.Contains(p.Sent) {
 				out = append(out, p.Sent)
 			}
 		}

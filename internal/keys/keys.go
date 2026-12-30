@@ -168,21 +168,34 @@ func Current(rem *store.Remailer, now time.Time) *store.Key {
 	})
 }
 
-// age returns how old t is, without the pause in which the pinger didn't run:
-// that no answer came then says nothing about the remailer.
+// age returns how old t is, without the pauses: that no answer came then says
+// nothing about the remailer.
 func age(rem *store.Remailer, t, now time.Time) time.Duration {
 	d := now.Sub(t)
-	from, to := rem.PauseFrom, rem.PauseTo
-	if from.Before(t) {
-		from = t
-	}
-	if to.After(now) {
-		to = now
-	}
-	if to.After(from) {
-		d -= to.Sub(from)
+	for _, p := range rem.Pauses {
+		from, to := p.From, p.To
+		if from.Before(t) {
+			from = t
+		}
+		if to.After(now) {
+			to = now
+		}
+		if to.After(from) {
+			d -= to.Sub(from)
+		}
 	}
 	return d
+}
+
+// AnsweredBefore returns when rem last answered a ping (the time it was sent),
+// and whether that is at most SilentAfter before t.
+func AnsweredBefore(rem *store.Remailer, t time.Time) (last time.Time, recent bool) {
+	for _, k := range rem.Keys {
+		if k.AnsweredAt.After(last) {
+			last = k.AnsweredAt
+		}
+	}
+	return last, !last.IsZero() && age(rem, last, t) <= SilentAfter
 }
 
 // Publishable returns the key to publish for rem, or nil (§8.4): the newest
