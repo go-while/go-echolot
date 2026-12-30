@@ -32,11 +32,13 @@ const (
 	MaxNickLen       = 12                  // longer nicks are quarantined (§6.4)
 	MaxValidity      = 400                 // days from created to expires
 	SightingGap      = 30 * time.Minute    // tokens closer than this count as one sighting
-	KeyMaxAge        = 30 * 24 * time.Hour // a key goes this long after LastSeen, whatever its dates
+	KeyMaxAge        = 50 * 24 * time.Hour // a key goes this long after LastSeen, whatever its dates; yamn deletes it 14 + 28 days after it was made, at midnight, and may make it 7 days after a request
+	SilentAfter      = 24 * time.Hour      // a key is lost when another one has answered a ping sent this long after the last one it answered
+	AnswerMaxAge     = config.ConfMaxAge   // a key that hasn't answered a ping for this long isn't published
 	ConfMaxAge       = config.ConfMaxAge
 	SuggestionMaxAge = 5 * 24 * time.Hour  // E:Storage/File.pm:915-928
 	MaxSuggestions   = 256                 // addresses in State.Prospective
-	MaxKeys          = 8                   // keys stored per remailer, without those the operator rejected; yamn has 2 or 3
+	MaxKeys          = 8                   // valid keys per remailer, without rejected and old ones, and as many old ones; yamn has 2 or 3
 	MaxChanges       = 8                   // open nick changes per remailer
 	RejectedMaxAge   = 30 * 24 * time.Hour // a rejected nick change is remembered this long after LastSeen
 )
@@ -58,7 +60,6 @@ const (
 	Dropped     Decision = "dropped"     // pending change or suggestion removed
 	Expired     Decision = "expired"     // key or conf removed by Expire
 	State       Decision = "state"       // remailer state changed by Expire
-	Replaced    Decision = "replaced"    // old key of an applied key change, once the new one is proven
 )
 
 // Result describes one decision, for the log and status.  It never holds
@@ -102,6 +103,9 @@ func SetProven(k *store.Key, at time.Time) bool {
 		return false
 	}
 	k.ProvenAt = at.UTC()
+	if k.AnsweredAt.IsZero() {
+		k.AnsweredAt = k.ProvenAt
+	}
 	return true
 }
 
@@ -122,9 +126,14 @@ func canonAddress(a string) string {
 	return l + "@" + strings.ToLower(d)
 }
 
-// keyBefore is the order of §8.4: LastSeen descending, then Created
-// descending, then Expires descending, then keyid ascending.
+// keyBefore is the order of §8.4, the newest key first: FirstSeen, LastSeen,
+// Created and Expires, each descending, then keyid ascending.  Whoever saw a
+// request can list an old key again, with new dates too, so only FirstSeen
+// tells which one is newer.
 func keyBefore(a, b *store.Key) int {
+	if c := b.FirstSeen.Compare(a.FirstSeen); c != 0 {
+		return c
+	}
 	if c := b.LastSeen.Compare(a.LastSeen); c != 0 {
 		return c
 	}
@@ -148,8 +157,8 @@ func first(rem *store.Remailer, ok func(*store.Key) bool) *store.Key {
 	return best
 }
 
-// Current returns the most recently seen active Valid key, proven or not,
-// or nil.  Rotations are judged against it only until a key of the
+// Current returns the newest active Valid key, proven or not, or nil.
+// Rotations are judged against it only until a key of the
 // remailer is proven (rotationBase).
 func Current(rem *store.Remailer, now time.Time) *store.Key {
 	return first(rem, func(k *store.Key) bool {
@@ -157,36 +166,60 @@ func Current(rem *store.Remailer, now time.Time) *store.Key {
 	})
 }
 
-// Publishable returns the key to publish for rem, or nil (§8.4): active,
-// Valid, proven unless requireProof is off, with the pinned nick and the
-// remailer's address.  The last two hold anyway for active keys; they're
-// checked again so a key that doesn't match the pins (yamn's self-check,
-// §9.7) is never published.
+// Publishable returns the key to publish for rem, or nil (§8.4): the newest
+// one that is active, Valid, proven unless requireProof is off, with the
+// pinned nick and the remailer's address.  The last two hold anyway for
+// active keys; they're checked again so a key that doesn't match the pins
+// (yamn's self-check, §9.7) is never published.  A key that doesn't answer
+// pings while another one does (SilentAfter) is passed over, and unless proof
+// or pings are off, so is one that hasn't answered for AnswerMaxAge.
 func Publishable(rem *store.Remailer, now time.Time, requireProof bool) *store.Key {
 	if rem.Nick == "" {
 		return nil
 	}
+	var answered time.Time // the newest ping that one of its keys answered
+	for _, k := range rem.Keys {
+		if k.State == store.KeyStateActive && k.AnsweredAt.After(answered) {
+			answered = k.AnsweredAt
+		}
+	}
 	return first(rem, func(k *store.Key) bool {
+		since := k.AnsweredAt
+		if !Proven(k) {
+			since = k.FirstSeen // it is pinged since then
+		}
 		return k.State == store.KeyStateActive && Valid(k, now) &&
 			(Proven(k) || !requireProof) &&
-			k.Nick == rem.Nick && SameAddress(k.Address, rem.Address)
+			k.Nick == rem.Nick && SameAddress(k.Address, rem.Address) &&
+			answered.Sub(since) < SilentAfter &&
+			(!requireProof || !rem.PingIt || now.Sub(k.AnsweredAt) <= AnswerMaxAge)
 	})
 }
 
+// newestProven returns the newest active proven key of rem, Valid or not, or
+// nil.
+func newestProven(rem *store.Remailer) *store.Key {
+	return first(rem, func(k *store.Key) bool { return k.State == store.KeyStateActive && Proven(k) })
+}
+
+// older reports whether k is older than newest, which may be nil.
+func older(k, newest *store.Key) bool { return newest != nil && keyBefore(newest, k) < 0 }
+
 // Pingable returns the keys of rem to ping, in the order of §8.4: Valid,
-// active or quarantined (pings to new keys prove possession, §9.2), seen
-// within retention, and for the remailer's current address.
+// active or quarantined (pings to new keys prove possession, §9.2), listed
+// within retention or still publishable by their last answer (AnswerMaxAge),
+// and for the remailer's current address; at most 2*MaxKeys, the newest ones.
 func Pingable(rem *store.Remailer, now time.Time, retention time.Duration) []*store.Key {
 	var ks []*store.Key
 	for _, k := range rem.Keys {
 		if (k.State == store.KeyStateActive || k.State == store.KeyStateQuarantined) &&
-			Valid(k, now) && !k.LastSeen.Before(now.Add(-retention)) &&
+			Valid(k, now) && (!k.LastSeen.Before(now.Add(-retention)) || now.Sub(k.AnsweredAt) <= AnswerMaxAge) &&
 			SameAddress(k.Address, rem.Address) {
 			ks = append(ks, k)
 		}
 	}
 	slices.SortFunc(ks, keyBefore)
-	return ks
+	return ks[:min(len(ks), 2*MaxKeys)]
 }
 
 // CheckKey checks a parsed key against rem and today (§6.4): created no

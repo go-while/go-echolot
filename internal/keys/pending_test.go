@@ -62,38 +62,18 @@ func TestResolvePendingKey(t *testing.T) {
 	if !hasResult(res, victorNextID, Applied, "is active") || victor(st).State != store.KeyStateActive || len(st.Pending) != 0 {
 		t.Fatalf("success: %v %v", res, st.Pending)
 	}
-	// published once proven, as the most recently seen
+	// published once proven, as the newest
 	rem := st.Remailers["yamn@virebent.art"]
 	SetProven(rem.Keys["dd34d8b7f010229bb790a2402c9ffe65"], now)
 	if k := Publishable(rem, now.Add(25*time.Hour), true); k == nil || k.KeyID != "dd34d8b7f010229bb790a2402c9ffe65" {
 		t.Errorf("published %v before proof", k)
 	}
-	// the old key stays active, and is pinged, until the new one is proven
-	const oldID = "dd34d8b7f010229bb790a2402c9ffe65"
-	old := rem.Keys[oldID]
-	if res := ResolvePending(st, now.Add(25*time.Hour), cfg); hasResult(res, oldID, Replaced, "") || old.State != store.KeyStateActive || victor(st).Replaces != oldID {
-		t.Errorf("replaced before proof: %v %s %q", res, old.State, victor(st).Replaces)
-	}
 	SetProven(victor(st), now.Add(2*time.Hour))
 	if k := Publishable(rem, now.Add(25*time.Hour), true); k == nil || k.KeyID != victorNextID {
 		t.Errorf("published %v", k)
 	}
-	// proven: the old key is replaced, no longer pinged
-	if res := ResolvePending(st, now.Add(25*time.Hour), cfg); !hasResult(res, oldID, Replaced, "replaced by "+victorNextID) || old.State != store.KeyStateReplaced || victor(st).Replaces != "" {
-		t.Errorf("not replaced: %v %s %q", res, old.State, victor(st).Replaces)
-	}
-	for _, k := range Pingable(rem, now.Add(25*time.Hour), 5*24*time.Hour) {
-		if k.KeyID == oldID {
-			t.Error("the replaced key is still pinged")
-		}
-	}
-	if res := ResolvePending(st, now.Add(26*time.Hour), cfg); len(res) != 0 {
-		t.Errorf("replaced again: %v", res)
-	}
-	// listed again: active, but it must be proven anew
-	if res := applyAt(st, "yamn@virebent.art", now.Add(3*time.Hour), now.Add(3*time.Hour), victorLine); !hasResult(res, oldID, Accepted, "replaced key listed again") || old.State != store.KeyStateActive || Proven(old) {
-		t.Errorf("listed again: %v %s, proven %v", res, old.State, old.ProvenAt)
-	}
+	// also when somebody lists the old one again
+	applyAt(st, "yamn@virebent.art", now.Add(3*time.Hour), now.Add(3*time.Hour), victorLine)
 	if k := Publishable(rem, now.Add(25*time.Hour), true); k == nil || k.KeyID != victorNextID {
 		t.Errorf("published after the old key was listed again: %v", k)
 	}
@@ -321,12 +301,14 @@ func TestExpire(t *testing.T) {
 		{"b0000000000000000000000000000000", 6 * day, "2026-11-05", true},  // valid, past retention
 		{"c0000000000000000000000000000000", 4 * day, "2026-10-21", true},  // expired, within retention
 		{"d0000000000000000000000000000000", 5 * day, "2026-10-21", true},  // exactly retention
-		{"e0000000000000000000000000000000", 31 * day, "2027-01-05", false},
-		{"f0000000000000000000000000000000", 30 * day, "2027-01-05", true},
+		{"e0000000000000000000000000000000", 51 * day, "2027-01-05", false},
+		{"f0000000000000000000000000000000", 50 * day, "2027-01-05", true},
+		{"10000000000000000000000000000000", 49 * day, "2026-09-21", true}, // proven
 	}
 	for _, k := range keys {
 		rem.Keys[k.id] = key("yamn yamn@mixmin.net "+k.id+" 4:0.2.7 E 2026-09-20 "+k.expires, now.Add(-k.seen), store.KeyStateActive)
 	}
+	SetProven(rem.Keys["10000000000000000000000000000000"], now)
 	rem.Conf = &store.Conf{Nick: "yamn", LastUpdate: now.Add(-6 * day)}
 	st.Remailers["yamn@virebent.art"].Conf = &store.Conf{Nick: "victor", LastUpdate: now.Add(-6 * day), DontExpire: true}
 	st.Remailers["yamn4@mixmin.net"].Conf = &store.Conf{Nick: "yamn4", LastUpdate: now.Add(-4 * day)}
@@ -356,7 +338,7 @@ func TestExpire(t *testing.T) {
 			t.Errorf("key %s kept %v", k.id[:1], ok)
 		}
 	}
-	if !hasResult(res, "e0000000000000000000000000000000", Expired, "30 days") {
+	if !hasResult(res, "e0000000000000000000000000000000", Expired, "50 days") {
 		t.Errorf("%v", res)
 	}
 	if rem.Conf != nil || victor.Conf == nil || yamn4.Conf == nil {
@@ -381,7 +363,7 @@ func TestExpire(t *testing.T) {
 
 	// a remailer without keys left; nothing to do the next day
 	st.Pending, st.Prospective = nil, nil
-	victor.Keys = map[string]*store.Key{"dd34d8b7f010229bb790a2402c9ffe65": key(victorLine, now.Add(-40*day), store.KeyStateActive)}
+	victor.Keys = map[string]*store.Key{"dd34d8b7f010229bb790a2402c9ffe65": key(victorLine, now.Add(-60*day), store.KeyStateActive)}
 	Expire(st, now, cfg)
 	if victor.Keys != nil || st.Pending != nil || st.Prospective != nil {
 		t.Errorf("%v %v", victor.Keys, st.Pending)

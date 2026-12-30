@@ -126,6 +126,7 @@ func TestValidateErrors(t *testing.T) {
 		}, "must divide a week"},
 		{func(c *Config) { c.Schedule.KeyRequestInterval = 0 }, "schedule.key_request_interval must be a multiple"},
 		{func(c *Config) { c.Schedule.ConfRequestInterval = -5 * time.Minute }, "schedule.conf_request_interval"},
+		{func(c *Config) { c.Schedule.PingInterval = 13 * time.Hour }, "schedule.ping_interval must be at most 12h"},
 		{func(c *Config) { c.Schedule.ConfRequestInterval = 168 * time.Hour }, "schedule.conf_request_interval must be at most 60h"},
 		{func(c *Config) { c.Schedule.KeyRequestInterval = 168 * time.Hour }, "schedule.key_request_interval must be at most half"},
 		{func(c *Config) { c.Keys.Retention = 3 * time.Hour }, "schedule.key_request_interval must be at most half"},

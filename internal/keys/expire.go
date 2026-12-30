@@ -9,8 +9,8 @@ import (
 )
 
 // Expire is the daily job (§5.1 retention, §8.5 states):
-//   - a key goes when LastSeen is older than cfg.Retention and it is
-//     expired, or KeyMaxAge after LastSeen whatever its dates;
+//   - a key goes KeyMaxAge after LastSeen, one that was never proven also
+//     when it has expired and LastSeen is older than cfg.Retention;
 //   - a conf goes ConfMaxAge after its LastUpdate unless DontExpire;
 //   - a suggestion goes SuggestionMaxAge after its time, or when its
 //     address became known;
@@ -33,8 +33,8 @@ func Expire(st *store.State, now time.Time, cfg config.Keys) []Result {
 			expired := !now.Before(k.Expires.End())
 			switch {
 			case age > KeyMaxAge:
-				res = append(res, Result{Address: a, KeyID: k.KeyID, Decision: Expired, Reason: "not seen for 30 days"})
-			case age > cfg.Retention && expired:
+				res = append(res, Result{Address: a, KeyID: k.KeyID, Decision: Expired, Reason: "not seen for 50 days"})
+			case age > cfg.Retention && expired && !Proven(k):
 				res = append(res, Result{Address: a, KeyID: k.KeyID, Decision: Expired, Reason: "expired and not seen within retention"})
 			default:
 				continue
