@@ -123,8 +123,8 @@ func (s *smtpMailer) Send(ctx context.Context, m Mail) error {
 	return session(ctx, conn, s.addr, s.pol, s.o, m)
 }
 
-// session delivers m over conn and closes it.  Only a 5xx reply to MAIL,
-// RCPT or DATA is permanent.  One refused recipient fails the whole mail;
+// session delivers m over conn and closes it.  Only a 5xx reply to RCPT or
+// DATA is permanent.  One refused recipient fails the whole mail;
 // go-echolot sends one recipient per mail.
 func session(ctx context.Context, conn net.Conn, addr string, p policy, o Options, m Mail) error {
 	defer conn.Close()
@@ -205,7 +205,7 @@ func session(ctx context.Context, conn net.Conn, addr string, p policy, o Option
 		return fail("mail from", err, false)
 	}
 	if err := c.Mail(m.EnvelopeFrom); err != nil {
-		return fail("mail from", err, true)
+		return fail("mail from", err, false) // our address, not the recipient
 	}
 	for _, r := range m.Rcpt {
 		if err := step(); err != nil {

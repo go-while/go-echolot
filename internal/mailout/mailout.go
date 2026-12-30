@@ -5,12 +5,13 @@
 // ping goes out again at its next slot with a new token (§9.4).  Errors
 // therefore fall into three groups:
 //
-//   - permanent (errors.Is(err, ErrPermanent)): the receiving server refused
-//     this message with a 5xx reply to MAIL, RCPT or DATA, or sendmail
-//     said the message or address is bad.  Count it like a bounce.
+//   - permanent (errors.Is(err, ErrPermanent)): the server refused this
+//     message with a 5xx reply to RCPT or DATA, or sendmail said the
+//     message or address is bad.  Count it like a bounce.
 //   - temporary (errors.Is(err, ErrTemporary)): network errors, timeouts,
-//     4xx replies, TLS and AUTH problems, sendmail's EX_TEMPFAIL and other
-//     local trouble, and the rate fuse (ErrRateLimited).
+//     4xx replies, TLS and AUTH problems, any refusal of our own address
+//     (MAIL), sendmail's EX_TEMPFAIL and other local trouble, and the rate
+//     fuse (ErrRateLimited).
 //   - neither: a Mail that fails the checks here (ErrInvalid), and a .onion
 //     recipient without mail.tor_socks (ErrOnionWithoutTor).  Nothing was
 //     sent; the caller should log and skip.
