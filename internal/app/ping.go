@@ -51,9 +51,13 @@ func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now boo
 			if len(only) > 0 && !slices.ContainsFunc(only, func(a string) bool { return keys.SameAddress(a, addr) }) {
 				continue
 			}
+			// Only pings to the key chosen for publishing count in the stats
+			// (§13 question 18).  That's decided now and kept in the journal,
+			// so a later change of the key can't turn lost pings into losses.
+			chosen := keys.Publishable(r, at, d.cfg.Keys.RequireProof)
 			for _, k := range keys.Pingable(r, at, d.cfg.Keys.Retention) {
 				if now || sched.Due(d.schedKey, addr+"|mix|"+k.KeyID, at, s.PingInterval, s.Tick) {
-					due = append(due, ping{r.ID, addr, parsedKey(k), d.published(k)})
+					due = append(due, ping{r.ID, addr, parsedKey(k), k == chosen})
 				}
 			}
 		}
@@ -82,15 +86,6 @@ func (d *Daemon) Pings(ctx context.Context, at time.Time, only []string, now boo
 		}
 	}
 	return failed
-}
-
-// published reports whether pings to k count in the stats: whether k is
-// published now (§13 question 18).  It's decided when the ping is sent
-// and kept in the journal, so a later change of the key (a forged key
-// deleted unproven, say) can't turn its lost pings into losses of the
-// real remailer.
-func (d *Daemon) published(k *store.Key) bool {
-	return k.State == store.KeyStateActive && (keys.Proven(k) || !d.cfg.Keys.RequireProof)
 }
 
 // sendPing records the ping, then builds and sends it.  Any failure here
