@@ -244,7 +244,8 @@ func older(k, newest *store.Key) bool { return newest != nil && keyBefore(newest
 // Pingable returns the keys of rem to ping, in the order of §8.4: Valid,
 // active or quarantined (pings to new keys prove possession, §9.2), listed
 // within retention or still publishable by their last answer (AnswerMaxAge),
-// and for the remailer's current address; at most 2*MaxKeys, the newest ones.
+// and for the remailer's current address; at most 2*MaxKeys, the newest ones, but
+// the silent ones last: nobody can keep out the current key with keys of their own.
 func Pingable(rem *store.Remailer, now time.Time, retention time.Duration) []*store.Key {
 	var ks []*store.Key
 	for _, k := range rem.Keys {
@@ -254,8 +255,21 @@ func Pingable(rem *store.Remailer, now time.Time, retention time.Duration) []*st
 			ks = append(ks, k)
 		}
 	}
-	slices.SortFunc(ks, keyBefore)
+	newest := newestProven(rem)
+	last := func(k *store.Key) int {
+		if silent(rem, k, newest, now) {
+			return 1
+		}
+		return 0
+	}
+	slices.SortFunc(ks, func(a, b *store.Key) int { return cmp.Or(last(a)-last(b), keyBefore(a, b)) })
 	return ks[:min(len(ks), 2*MaxKeys)]
+}
+
+// silent reports whether k was proven after newest, the newest active proven key,
+// was listed, and hasn't answered a ping for a day.
+func silent(rem *store.Remailer, k, newest *store.Key, now time.Time) bool {
+	return Proven(k) && k != newest && !older(k, newest) && age(rem, k.AnsweredAt, now) >= SilentAfter
 }
 
 // CheckKey checks a parsed key against rem and today (§6.4): created no
