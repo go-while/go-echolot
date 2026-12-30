@@ -44,7 +44,11 @@ func Apply(st *store.State, c Command, now time.Time) ([]string, error) {
 	case "enable", "disable":
 		on := c.Verb == "enable"
 		return forEach(st, c.Args, func(r *store.Remailer) string {
-			r.ShowIt, r.PingIt, r.Fetch = on, on, on
+			// Not off by `disable` but by itself: whether it is hidden stays.
+			if !on || r.Status != store.StatusNotARemailer && r.Status != store.StatusDead {
+				r.ShowIt = on
+			}
+			r.PingIt, r.Fetch = on, on
 			switch {
 			case !on:
 				r.Status = store.StatusDisabled
@@ -52,7 +56,7 @@ func Apply(st *store.State, c Command, now time.Time) ([]string, error) {
 				r.Status = store.StatusActive
 				keys.RestoreTTL(r)
 			}
-			return c.Verb + "d " + r.Address
+			return c.Verb + "d " + flagText(r)
 		})
 	case "set":
 		return set(st, c.Args)
@@ -160,11 +164,15 @@ func set(st *store.State, args []string) ([]string, error) {
 				r.Fetch = f.on
 			}
 		}
-		return fmt.Sprintf("%s: showit=%s pingit=%s fetch=%s", r.Address, onOff(r.ShowIt), onOff(r.PingIt), onOff(r.Fetch))
+		return flagText(r)
 	})
 }
 
-// forEach applies f to the remailer of every address; all must be known.
+func flagText(r *store.Remailer) string {
+	return fmt.Sprintf("%s: showit=%s pingit=%s fetch=%s", r.Address, onOff(r.ShowIt), onOff(r.PingIt), onOff(r.Fetch))
+}
+
+// forEach applies f once to the remailer of every address; all must be known.
 func forEach(st *store.State, addrs []string, f func(*store.Remailer) string) ([]string, error) {
 	if len(addrs) == 0 {
 		return nil, errors.New("no address given")
@@ -175,7 +183,9 @@ func forEach(st *store.State, addrs []string, f func(*store.Remailer) string) ([
 		if r == nil {
 			return nil, fmt.Errorf("%s is not a known remailer", a)
 		}
-		rems = append(rems, r)
+		if !slices.Contains(rems, r) {
+			rems = append(rems, r)
+		}
 	}
 	var out []string
 	for _, r := range rems {
