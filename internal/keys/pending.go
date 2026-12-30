@@ -182,10 +182,6 @@ func sortedKeys(rem *store.Remailer) []*store.Key {
 	return ks
 }
 
-// kindOrder is the order approvals are applied in: a nick first, so a key
-// approved with it can become active.
-var kindOrder = map[string]int{store.PendingNickChange: 0, store.PendingKeyChange: 1}
-
 // matching returns the indexes of rem's pending changes that what names:
 // "" for all, a kind ("key", "nick"), or the new keyid or nick.
 func matching(st *store.State, rem *store.Remailer, what string) []int {
@@ -199,30 +195,26 @@ func matching(st *store.State, rem *store.Remailer, what string) []int {
 }
 
 // names reports whether what is pc's new keyid or nick.  Whoever answers a
-// request chooses the nick, so one that reads "key", "nick" or as the keyid
-// of a key of rem can't be named.
+// request chooses the nick, so one that reads as the keyid of a key of rem
+// can't be named.
 func names(rem *store.Remailer, pc store.PendingChange, what string) bool {
-	_, kind := kindOrder[what]
-	return what == pc.New && (pc.Kind == store.PendingKeyChange || !kind && rem.Keys[what] == nil)
+	return what == pc.New && (pc.Kind == store.PendingKeyChange || rem.Keys[what] == nil)
 }
 
-// Approve applies the pending changes of address that what names ("" for
-// all, a kind, or the new keyid or nick) at once (the CLI's approve).  One
-// the operator rejected, or whose key was rejected, must be named by its
-// keyid or nick.  With no pending change, a keyid of a quarantined or
-// rejected key makes that key active.  A nick pinned to another remailer
-// can't be approved; nothing is changed then.
+// Approve applies at once the pending change of address that what names, by
+// its new keyid or nick (the CLI's approve).  The operator has to name it:
+// whoever saw a request can add another change at any time.  With no
+// such change, a keyid of a quarantined or rejected key makes that key
+// active.  A nick pinned to another remailer can't be approved.
 func Approve(st *store.State, address, what string, now time.Time) ([]Result, error) {
 	rem := findRemailer(st, address)
 	if rem == nil {
 		return nil, fmt.Errorf("unknown remailer %s", address)
 	}
-	idx := slices.DeleteFunc(matching(st, rem, what), func(i int) bool {
-		pc := st.Pending[i]
-		k := rem.Keys[pc.New]
-		return !names(rem, pc, what) && (pc.Rejected || pc.Kind == store.PendingKeyChange && k != nil && k.State == store.KeyStateRejected)
+	i := slices.IndexFunc(st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == rem.Address && names(rem, pc, what)
 	})
-	if len(idx) == 0 {
+	if i < 0 {
 		k := rem.Keys[what]
 		if k == nil || k.State == store.KeyStateActive {
 			return nil, fmt.Errorf("nothing to approve for %s", strings.TrimSpace(rem.Address+" "+what))
@@ -234,38 +226,19 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 		activate(st, rem, k)
 		return []Result{{Address: rem.Address, KeyID: k.KeyID, Decision: Accepted, Reason: "approved by the operator"}}, nil
 	}
-	changes := make([]store.PendingChange, len(idx))
-	for j, i := range idx {
-		changes[j] = st.Pending[i]
+	r := Result{Address: rem.Address, Decision: Accepted}
+	if pc := st.Pending[i]; pc.Kind == store.PendingKeyChange {
+		r.KeyID = pc.New
+	} else if o := nickOwner(st, pc.New, rem); o != nil {
+		return nil, fmt.Errorf("nick %s is pinned to %s: change that first", pc.New, o.Address)
 	}
-	slices.SortStableFunc(changes, func(a, b store.PendingChange) int { return cmp.Compare(kindOrder[a.Kind], kindOrder[b.Kind]) })
-	for _, pc := range changes {
-		if pc.Kind != store.PendingNickChange {
-			continue
-		}
-		if o := nickOwner(st, pc.New, rem); o != nil {
-			return nil, fmt.Errorf("nick %s is pinned to %s: change that first", pc.New, o.Address)
-		}
-	}
-	// remove them all, then apply in kindOrder
-	for j := len(idx) - 1; j >= 0; j-- {
-		removePending(st, idx[j])
-	}
-	var res []Result
-	for _, pc := range changes {
-		r := Result{Address: rem.Address, Decision: Accepted}
-		if pc.Kind == store.PendingKeyChange {
-			r.KeyID = pc.New
-		}
-		r.Reason = "approved by the operator: " + applyChange(st, pc)
-		res = append(res, r)
-	}
-	return res, nil
+	r.Reason = "approved by the operator: " + applyChange(st, removePending(st, i))
+	return []Result{r}, nil
 }
 
-// Reject rejects the pending changes of address that what names, as
-// Approve (the CLI's reject).  A rejected key change marks the key
-// rejected and drops the change.  A rejected nick change is
+// Reject rejects the pending changes of address that what names: "" for all,
+// a kind, or the new keyid or nick (the CLI's reject).  A rejected key
+// change marks the key rejected and drops the change.  A rejected nick change is
 // kept with Rejected set, so the same change isn't quarantined again, and
 // quarantined keys with that nick are forgotten: one may be the remailer's
 // next key, which whoever saw a request listed under that nick.  With no

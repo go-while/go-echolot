@@ -44,7 +44,7 @@ func init() {
 		command{"enable", "enable remailers: enable <address>...", stateCmd("enable")},
 		command{"disable", "disable remailers: disable <address>...", stateCmd("disable")},
 		command{"set", "set flags: set showit|pingit|fetch=on|off... <address>...", stateCmd("set")},
-		command{"approve", "approve pending changes: approve <address> [keyid|nick|key]", stateCmd("approve")},
+		command{"approve", "approve a pending change: approve <address> <keyid|nick>", stateCmd("approve")},
 		command{"reject", "reject pending changes: reject <address> [keyid|nick|key]", stateCmd("reject")},
 		command{"getkeyconf", "send key and conf requests now: getkeyconf [address...]", stateCmd("getkeyconf")},
 		command{"buildkeys", "write the keyrings now", stateCmd("buildkeys")},
