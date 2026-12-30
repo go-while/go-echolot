@@ -80,9 +80,14 @@ func TestEnableDisableSet(t *testing.T) {
 		t.Errorf("enabled: %+v", a)
 	}
 	a.Status = store.StatusTTLTimeout
-	run(t, st, "enable", "a@x.org") // doesn't touch a TTL state
+	run(t, st, "enable", "a@x.org") // still asked weekly: left alone
 	if a.Status != store.StatusTTLTimeout {
 		t.Errorf("enable changed %s", a.Status)
+	}
+	a.Status, a.TTL, a.ResurrectionTTL = store.StatusDead, 0, 0
+	run(t, st, "enable", "a@x.org") // a dead one isn't asked any more
+	if a.Status != store.StatusActive || a.TTL != store.DefaultTTL || a.ResurrectionTTL != store.DefaultResurrectionTTL {
+		t.Errorf("enabled a dead one: %+v", a)
 	}
 	out := run(t, st, "set", "showit=off", "fetch=on", "b@x.org")
 	if b := st.Remailers["b@x.org"]; b.ShowIt || !b.Fetch || b.PingIt || out[0] != "b@x.org: showit=off pingit=off fetch=on" {
