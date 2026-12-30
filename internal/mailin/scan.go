@@ -43,7 +43,7 @@ type Scanner struct {
 	Now       func() time.Time // nil: time.Now
 	MaxTries  int              // 0: DefaultMaxTries
 	RetryFor  time.Duration    // 0: DefaultRetryFor
-	MaxFiles  int              // files per Scan; 0: DefaultMaxFiles
+	MaxTime   time.Duration    // of a Scan; 0: DefaultMaxTime
 
 	MaxErrorMails int   // kept in ErrorsDir; 0: DefaultMaxErrorMails
 	MaxErrorBytes int64 // 0: DefaultMaxErrorBytes
@@ -67,7 +67,7 @@ type Result struct {
 	Handled  int // handled and deleted
 	Rejected int // moved to the errors directory
 	Pending  int // kept for the next scan
-	Left     int // not reached: over MaxFiles, for the next scan
+	Left     int // not reached: over MaxTime, for the next scan
 }
 
 type outcome int
@@ -83,8 +83,8 @@ const (
 // errCrash is returned by Scan when the test hook simulated a crash.
 var errCrash = errors.New("mailin: simulated crash")
 
-// Scan processes each regular file in new/ once, oldest first, at most
-// MaxFiles of them; the rest wait for the next Scan.  Names starting with
+// Scan processes each regular file in new/ once, oldest first, until
+// MaxTime is over; the rest wait for the next Scan.  Names starting with
 // "." and anything that isn't a regular file (symlinks included) are left
 // alone.  The error is about the directories or ctx,
 // not about single mails; those are logged and counted.
@@ -139,11 +139,11 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 	for _, it := range items {
 		seen[it.name] = true
 	}
-	maxFiles := s.MaxFiles
-	if maxFiles <= 0 {
-		maxFiles = DefaultMaxFiles
+	maxTime := s.MaxTime
+	if maxTime <= 0 {
+		maxTime = DefaultMaxTime
 	}
-	done := 0
+	start := time.Now() // not s.Now: only the elapsed time counts
 	removed := false
 	defer func() {
 		if removed {
@@ -156,15 +156,11 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		if done == maxFiles {
+		if i > 0 && time.Since(start) >= maxTime {
 			res.Left = len(items) - i
 			break
 		}
-		o := s.one(ctx, filepath.Join(newDir, it.name), now)
-		if o != skipped {
-			done++
-		}
-		switch o {
+		switch s.one(ctx, filepath.Join(newDir, it.name), now) {
 		case handled:
 			res.Handled++
 			removed = true

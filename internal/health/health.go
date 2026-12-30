@@ -135,15 +135,23 @@ func list(names []string) string {
 }
 
 // Scan checks the last good mailbox scan.  last is zero before the first
-// one; since is when the daemon started.
-func Scan(last, since, now time.Time) Check {
+// one; since is when the daemon started.  behind is since when every scan
+// has left mail for the next one, or zero: replies among it come too late,
+// and their pings count as lost meanwhile.
+func Scan(last, behind, since, now time.Time) Check {
 	const name = "mailbox_scan"
 	if last.IsZero() {
 		age := now.Sub(since)
 		return check(name, level(age, ScanWarn, ScanCrit), "no good scan since the start %s ago", Dur(age))
 	}
 	age := now.Sub(last)
-	return check(name, level(age, ScanWarn, ScanCrit), "last good scan %s ago", Dur(age))
+	c := check(name, level(age, ScanWarn, ScanCrit), "last good scan %s ago", Dur(age))
+	if !behind.IsZero() {
+		age = now.Sub(behind)
+		c.State = max(c.State, level(age, ScanWarn, ScanCrit))
+		c.Detail += fmt.Sprintf("; for %s more mail has come in than a scan handles", Dur(age))
+	}
+	return c
 }
 
 // RepliesThresholds are the warn and crit times without a ping reply for

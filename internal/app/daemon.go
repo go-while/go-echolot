@@ -447,7 +447,7 @@ func (d *Daemon) ScanMail(ctx context.Context) {
 		d.log.Error("mailbox scan", "err", err)
 		return
 	}
-	d.health.scanned(d.clock.Now())
+	d.health.scanned(d.clock.Now(), res.Left)
 	if res.Handled+res.Rejected+res.Pending+res.Left > 0 {
 		d.log.Info("mailbox scanned", "handled", res.Handled, "rejected", res.Rejected, "pending", res.Pending, "left", res.Left)
 	}
@@ -543,9 +543,10 @@ func (d *Daemon) Handle(ctx context.Context, tok token.Token, m *mailin.Message)
 }
 
 // logResults logs key policy decisions, at most maxLoggedErrors of the bad
-// ones, and rebuilds the keyrings after one that can change them.
+// ones and of the suggestions, and rebuilds the keyrings after one that can
+// change them.
 func (d *Daemon) logResults(results []keys.Result) {
-	rebuild, bad := false, 0
+	rebuild, bad, suggested := false, 0, 0
 	for _, r := range results {
 		lvl := slog.LevelInfo
 		switch r.Decision {
@@ -556,6 +557,10 @@ func (d *Daemon) logResults(results []keys.Result) {
 				continue
 			}
 			lvl = slog.LevelWarn
+		case keys.Suggested:
+			if suggested++; suggested > maxLoggedErrors {
+				continue
+			}
 		}
 		d.log.Log(context.Background(), lvl, "key policy", "remailer", r.Address, "keyid", r.KeyID, "decision", r.Decision, "reason", r.Reason)
 		switch r.Decision {
@@ -565,6 +570,9 @@ func (d *Daemon) logResults(results []keys.Result) {
 	}
 	if bad > maxLoggedErrors {
 		d.log.Warn("key policy: more keys rejected or quarantined", "more", bad-maxLoggedErrors)
+	}
+	if suggested > maxLoggedErrors {
+		d.log.Info("key policy: more addresses suggested", "more", suggested-maxLoggedErrors)
 	}
 	if rebuild {
 		d.loop.Trigger(jobPubring)

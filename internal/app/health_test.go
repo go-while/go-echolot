@@ -184,6 +184,26 @@ func TestHealthHungSends(t *testing.T) {
 	h.wantCheck("send_failures", health.Crit, "all 3 sends failed")
 }
 
+// TestHealthMailLeft: more mail than a scan handles for some minutes shows.
+func TestHealthMailLeft(t *testing.T) {
+	h, _, _ := healthHarness(t)
+	h.d.scanner.MaxTime = 1 // one mail per scan
+	for range 4 {
+		h.deliver("From: spam@example.com\nTo: pinger@pinger.example.org\nSubject: hi\n\nbuy now\n")
+	}
+	for _, want := range []health.Level{health.OK, health.Warn} {
+		h.d.ScanMail(context.Background())
+		h.wantCheck("mailbox_scan", want, "more mail has come in than a scan handles")
+		h.clock.Advance(6 * time.Minute)
+	}
+	for range 4 {
+		h.d.ScanMail(context.Background())
+	}
+	if c := h.checks()["mailbox_scan"]; c.State != health.OK || c.Detail != "last good scan 0s ago" {
+		t.Errorf("all read: %+v", c)
+	}
+}
+
 func TestHealthBounces(t *testing.T) {
 	h, _, _ := healthHarness(t)
 	h.wantCheck("bounces", health.OK, "none")
@@ -240,7 +260,7 @@ func TestHealthNotify(t *testing.T) {
 	// it waits; also over a restart.
 	h.clock.Advance(20 * time.Minute)
 	h.restart()
-	h.d.health.scanned(h.clock.Now().Add(-31 * time.Minute))
+	h.d.health.scanned(h.clock.Now().Add(-31*time.Minute), 0)
 	h.d.BuildStats(h.clock.Now())
 	h.d.Health(ctx, h.clock.Now())
 	if ms := mailsTo(); len(ms) != 0 {

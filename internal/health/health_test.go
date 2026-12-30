@@ -18,11 +18,15 @@ func want(t *testing.T, c Check, l Level, detail string) {
 
 func TestScan(t *testing.T) {
 	start := t0.Add(-time.Hour)
-	want(t, Scan(t0.Add(-time.Minute), start, t0), OK, "last good scan 1m ago")
-	want(t, Scan(t0.Add(-6*time.Minute), start, t0), Warn, "6m ago")
-	want(t, Scan(t0.Add(-31*time.Minute), start, t0), Crit, "31m ago")
-	want(t, Scan(time.Time{}, t0.Add(-2*time.Minute), t0), OK, "no good scan since the start 2m ago")
-	want(t, Scan(time.Time{}, start, t0), Crit, "no good scan")
+	var no time.Time
+	want(t, Scan(t0.Add(-time.Minute), no, start, t0), OK, "last good scan 1m ago")
+	want(t, Scan(t0.Add(-6*time.Minute), no, start, t0), Warn, "6m ago")
+	want(t, Scan(t0.Add(-31*time.Minute), no, start, t0), Crit, "31m ago")
+	want(t, Scan(no, no, t0.Add(-2*time.Minute), t0), OK, "no good scan since the start 2m ago")
+	want(t, Scan(no, no, start, t0), Crit, "no good scan")
+	want(t, Scan(t0, t0.Add(-4*time.Minute), start, t0), OK, "for 4m more mail has come in")
+	want(t, Scan(t0, t0.Add(-6*time.Minute), start, t0), Warn, "for 6m more mail has come in")
+	want(t, Scan(t0.Add(-6*time.Minute), t0.Add(-31*time.Minute), start, t0), Crit, "6m ago; for 31m more mail")
 }
 
 func TestReplies(t *testing.T) {

@@ -586,6 +586,29 @@ func TestClosePrivate(t *testing.T) {
 	}
 }
 
+// TestManySuggestions: a reply that lists hundreds of addresses, which can be
+// sent again and again, takes a few lines in the log.
+func TestManySuggestions(t *testing.T) {
+	h := newHarness(t, false)
+	h.command("add", "yamn4@mixmin.net", "yamn4")
+	var body strings.Builder
+	fmt.Fprint(&body, "Remailer-Type: Mixmaster 0.2.7\nSupported Formats:\n   Mixmaster\n\n$remailer{\"yamn4\"} = \"<yamn4@mixmin.net> v2\";\n\nSUPPORTED MIXMASTER (TYPE II) REMAILERS\n")
+	for i := range 200 {
+		fmt.Fprintf(&body, "n%d r%d@example.org %032x 4:0.2.7 M 2026-10-20 2026-11-03\n", i, i, i)
+	}
+	to, err := h.d.minter.Address(token.Token{Kind: token.KindConf, ID: 1, Time: h.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.deliver("From: yamn4@mixmin.net\nTo: " + to + "\nSubject: Remailer conf\n\n" + body.String())
+	h.d.ScanMail(context.Background())
+	n := 0
+	h.st.View(func(st *store.State) { n = len(st.Prospective) })
+	if l := strings.Count(h.log.String(), "decision=suggested"); n != 200 || l != maxLoggedErrors || !strings.Contains(h.log.String(), "more=195") {
+		t.Errorf("%d suggestions, %d logged", n, l)
+	}
+}
+
 // TestCommandBatch: with a relay that doesn't answer, the watchdog is fed
 // after each queued command, and those not started when the daemon stops
 // stay queued.

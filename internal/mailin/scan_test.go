@@ -176,29 +176,37 @@ func TestOldestFirst(t *testing.T) {
 	}
 }
 
-// TestMaxFiles: a Scan handles at most MaxFiles files, oldest first; the
-// next ones go on, and a transient failure's count is kept meanwhile.
-func TestMaxFiles(t *testing.T) {
+// TestMaxTime: a Scan stops when its time is over, but reads at least one
+// mail; the next ones go on, and a transient failure's count is kept.
+func TestMaxTime(t *testing.T) {
 	e := newEnv(t)
-	e.s.MaxFiles = 2
 	e.h.next = func(n int) error {
-		if e.h.calls[n-1].tok.ID == 1 {
+		if e.h.calls[n-1].tok.ID == 3 {
 			return errors.New("busy")
 		}
 		return nil
 	}
-	for i := range 5 {
+	for i := range 3 {
 		e.put(t, fmt.Sprintf("m%d", i), reply(addr(t, token.KindConf, i+1, t0.Add(-time.Hour))), time.Duration(10-i)*time.Minute)
 	}
-	e.put(t, "junk", "not a mail", time.Minute)
-	for i, want := range []Result{{Handled: 1, Pending: 1, Left: 4}, {Handled: 1, Pending: 1, Left: 3}, {Handled: 1, Pending: 1, Left: 2},
-		{Handled: 1, Pending: 1, Left: 1}, {Rejected: 1, Pending: 1}} {
+	e.s.MaxTime = 1
+	for i, want := range []Result{{Handled: 1, Left: 2}, {Handled: 1, Left: 1}, {Pending: 1}, {Pending: 1}} {
 		if res := e.scan(t); res != want {
 			t.Errorf("scan %d: %+v, want %+v", i, res, want)
 		}
 	}
-	if f := e.s.failures["m0"]; f == nil || f.n != 5 {
-		t.Errorf("failures of m0: %+v", f)
+	if f := e.s.failures["m2"]; f == nil || f.n != 2 {
+		t.Errorf("failures of m2: %+v", f)
+	}
+	// The default is enough for far more than the 1,000 junk mails a minute
+	// that once held back the replies behind them.
+	e.s.MaxTime = 0
+	for i := range 1500 {
+		e.put(t, fmt.Sprintf("junk%d", i), "Subject: x\n\nx\n", 20*time.Minute)
+	}
+	e.put(t, "m9", reply(addr(t, token.KindConf, 9, t0.Add(-time.Hour))), time.Minute)
+	if res := e.scan(t); res != (Result{Handled: 1, Rejected: 1500, Pending: 1}) {
+		t.Errorf("a reply behind junk: %+v", res)
 	}
 }
 

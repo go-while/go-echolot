@@ -52,11 +52,11 @@ const (
 	DefaultRetryFor = 24 * time.Hour
 )
 
-// DefaultMaxFiles is how many files a Scan processes at most.  A backlog
-// of junk mail (each one moved to the errors directory, with fsyncs) must
-// not keep one Scan running past the systemd watchdog (WatchdogSec=10min,
-// fed between jobs); the daemon scans every minute.
-const DefaultMaxFiles = 1000
+// DefaultMaxTime is after how long a Scan starts on no other mail and leaves
+// the rest for the next one, within a minute: a backlog of junk mail must not
+// keep one Scan running past the systemd watchdog (WatchdogSec=10min, fed
+// between jobs), nor hold back the replies behind it for long.
+const DefaultMaxTime = 2 * time.Minute
 
 // Message is one mail from the Maildir.
 type Message struct {
