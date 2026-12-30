@@ -89,7 +89,7 @@ func TestEnableDisableSet(t *testing.T) {
 	if a.Status != store.StatusActive || a.TTL != store.DefaultTTL || a.ResurrectionTTL != store.DefaultResurrectionTTL {
 		t.Errorf("enabled a dead one: %+v", a)
 	}
-	for _, status := range []string{store.StatusDead, store.StatusNotARemailer} { // a hidden one stays hidden
+	for _, status := range []string{store.StatusDead, store.StatusNotARemailer, store.StatusTTLTimeout, store.StatusActive} { // a hidden one stays hidden
 		a.Status, a.ShowIt = status, false
 		if out := run(t, st, "enable", "a@x.org", "a@X.org"); a.ShowIt || !a.PingIt || len(out) != 1 || out[0] != "enabled a@x.org: showit=off pingit=on fetch=on" {
 			t.Errorf("enabled a hidden one, %s: %+v %q", status, a, out)

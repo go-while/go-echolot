@@ -44,8 +44,8 @@ func Apply(st *store.State, c Command, now time.Time) ([]string, error) {
 	case "enable", "disable":
 		on := c.Verb == "enable"
 		return forEach(st, c.Args, func(r *store.Remailer) string {
-			// Not off by `disable` but by itself: whether it is hidden stays.
-			if !on || r.Status != store.StatusNotARemailer && r.Status != store.StatusDead {
+			// Only after `disable`, which turned it off: whether it is hidden stays.
+			if !on || r.Status == store.StatusDisabled {
 				r.ShowIt = on
 			}
 			r.PingIt, r.Fetch = on, on
