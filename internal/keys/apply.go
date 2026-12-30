@@ -242,8 +242,10 @@ func (r *reply) knownKey(k *store.Key, pk replies.ParsedKey) bool {
 	r.seen(k)
 	k.Nick, k.Address, k.Version, k.Caps = pk.Nick, pk.Address, pk.Version, pk.Caps
 	if k.State == store.KeyStateReplaced {
-		// listed again: the remailer still has it
+		// Listed again: the remailer may still have it.  Whoever saw a
+		// request can say so too, so it must be proven anew.
 		k.State = store.KeyStateActive
+		k.ProvenAt = time.Time{}
 		r.add(k.KeyID, Accepted, "replaced key listed again")
 		return true
 	}
