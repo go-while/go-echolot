@@ -122,6 +122,24 @@ func TestSpoolWhileRunning(t *testing.T) {
 	}
 }
 
+// TestInterrupt: Ctrl-C ends a command that sends mail, and its sendmail.
+func TestInterrupt(t *testing.T) {
+	cfg, _ := testConfig(t)
+	sendmail, pidFile := filepath.Join(t.TempDir(), "sendmail"), filepath.Join(t.TempDir(), "pid")
+	os.WriteFile(sendmail, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nkill -INT $PPID\nexec sleep 30\n"), 0o755)
+	f, _ := os.OpenFile(cfg, os.O_APPEND|os.O_WRONLY, 0)
+	fmt.Fprintf(f, "[mail]\nsendmail = %s\n", sendmail)
+	f.Close()
+	runCmd("add", "--config", cfg, "yamn@virebent.art")
+	code, out, errOut := runCmd("getkeyconf", "--config", cfg)
+	pid := 0
+	b, _ := os.ReadFile(pidFile)
+	fmt.Sscanln(string(b), &pid)
+	if pid == 0 || code != 1 || syscall.Kill(pid, 0) != syscall.ESRCH {
+		t.Errorf("exit %d %q %q, sendmail (pid %d): %v", code, out, errOut, pid, syscall.Kill(pid, 0))
+	}
+}
+
 func TestDeliver(t *testing.T) {
 	cfg, stateDir := testConfig(t)
 	defer func() { stdin = os.Stdin }()

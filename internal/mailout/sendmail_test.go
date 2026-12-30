@@ -78,17 +78,23 @@ func TestSendmailExit(t *testing.T) {
 	}
 }
 
+// TestSendmailTimeout: a command that hangs is killed, and so is a child it
+// waits for: that would hold its output open, and us up for WaitDelay.
 func TestSendmailTimeout(t *testing.T) {
-	t.Setenv("FAKESENDMAIL_OUT", filepath.Join(t.TempDir(), "out"))
-	t.Setenv("FAKESENDMAIL_SLEEP", "30")
-	m := NewSendmail(fakeSendmail(t), 300*time.Millisecond)
-	start := time.Now()
-	err := m.Send(context.Background(), testMail())
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("took %s", d)
-	}
-	if !errors.Is(err, ErrTemporary) || !strings.Contains(err.Error(), "killed after 300ms") {
-		t.Errorf("got %v", err)
+	for _, hangs := range []string{"FAKESENDMAIL_SLEEP", "FAKESENDMAIL_CHILD_SLEEP"} {
+		t.Run(hangs, func(t *testing.T) {
+			t.Setenv("FAKESENDMAIL_OUT", filepath.Join(t.TempDir(), "out"))
+			t.Setenv(hangs, "30")
+			m := NewSendmail(fakeSendmail(t), 300*time.Millisecond)
+			start := time.Now()
+			err := m.Send(context.Background(), testMail())
+			if d := time.Since(start); d > 4*time.Second {
+				t.Errorf("took %s", d)
+			}
+			if !errors.Is(err, ErrTemporary) || !strings.Contains(err.Error(), "killed after 300ms") {
+				t.Errorf("got %v", err)
+			}
+		})
 	}
 }
 

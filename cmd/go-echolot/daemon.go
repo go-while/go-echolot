@@ -253,7 +253,10 @@ func stateCmd(verb string) func(args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			d.Version = versionString()
-			out = d.Command(context.Background(), c, now)
+			// Ctrl-C reaches only this process: sendmail has its own process group.
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+			defer stop()
+			out = d.Command(ctx, c, now)
 		} else {
 			err := st.Update(func(s *store.State) error {
 				var err error
