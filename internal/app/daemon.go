@@ -694,6 +694,10 @@ func (d *Daemon) Command(ctx context.Context, c Command, at time.Time) []string 
 			d.log.Warn("command failed", "command", c.String(), "err", err)
 			return []string{"error: " + err.Error()}
 		}
+		if c.Verb == "approve" {
+			// A new nick needs a new conf, or the remailer isn't published.
+			d.Requests(ctx, at, c.Args[:1], true)
+		}
 		d.loop.Trigger(jobPubring)
 	}
 	d.log.Info("command", "command", c.String(), "result", strings.Join(out, "; "))

@@ -111,6 +111,8 @@ func TestResolvePendingKey(t *testing.T) {
 	}
 }
 
+// TestResolvePendingNick: only the operator changes a nick, however often
+// and long replies ask for it.
 func TestResolvePendingNick(t *testing.T) {
 	// yamn@mixmin.net renames itself to mixmin with its next key, inside
 	// the rotation window: only the nick waits
@@ -118,14 +120,15 @@ func TestResolvePendingNick(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	rem := st.Remailers["yamn@mixmin.net"]
 	rem.Conf = &store.Conf{Nick: "yamn", LastUpdate: now}
-	applyAt(st, rem.Address, now.Add(-time.Hour), now, line)
-	if res := ResolvePending(st, now.Add(25*time.Hour), cfg); !hasResult(res, "", Waiting, "1 of 2") {
-		t.Errorf("one sighting: %v", res)
+	for h := range 48 {
+		applyAt(st, rem.Address, now.Add(time.Duration(h)*time.Hour), now.Add(time.Duration(h)*time.Hour), line)
 	}
-	applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour), line)
-	res := ResolvePending(st, now.Add(25*time.Hour), cfg)
-	if !hasResult(res, "", Applied, `nick "yamn" -> mixmin`) || rem.Nick != "mixmin" || len(st.Pending) != 0 {
-		t.Fatalf("%v %v", res, st.Pending)
+	if res := ResolvePending(st, now.Add(48*time.Hour), cfg); !hasResult(res, "", Waiting, "operator only") || rem.Nick != "yamn" || rem.Conf == nil {
+		t.Errorf("%v, nick %s", res, rem.Nick)
+	}
+	res, err := Approve(st, rem.Address, "mixmin", now.Add(48*time.Hour))
+	if err != nil || !hasResult(res, "", Accepted, `nick "yamn" -> mixmin`) || rem.Nick != "mixmin" || len(st.Pending) != 0 {
+		t.Fatalf("%v %v %v", res, err, st.Pending)
 	}
 	if k := rem.Keys["5f1e0d2c3b4a59687766554433221100"]; k.State != store.KeyStateActive {
 		t.Errorf("new key %+v", k)
@@ -135,33 +138,6 @@ func TestResolvePendingNick(t *testing.T) {
 	}
 	if rem.Conf != nil {
 		t.Error("conf with the old nick kept")
-	}
-
-	for _, tc := range []struct {
-		name, addr, line, want string
-		setup                  func(st *store.State)
-	}{
-		{name: "long nick", addr: "yamn@mixmin.net", want: "operator only",
-			line: "abcdefghijklm yamn@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05"},
-		{name: "taken nick", addr: "yamn4@mixmin.net", want: "pinned to yamn@mixmin.net: operator only",
-			line: "yamn yamn4@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 M 2026-10-22 2026-11-05"},
-		{name: "old nick seen again", addr: "yamn@mixmin.net", want: "old nick yamn seen again",
-			line: "mixmin yamn@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05",
-			setup: func(st *store.State) {
-				applyAt(st, "yamn@mixmin.net", now.Add(2*time.Hour), now.Add(2*time.Hour), yamnLine)
-			}},
-	} {
-		st := pinned(now.Add(-3 * time.Hour))
-		applyAt(st, tc.addr, now.Add(-time.Hour), now, tc.line)
-		applyAt(st, tc.addr, now.Add(time.Hour), now.Add(time.Hour), tc.line)
-		if tc.setup != nil {
-			tc.setup(st)
-		}
-		nick := st.Remailers[tc.addr].Nick
-		res := ResolvePending(st, now.Add(48*time.Hour), cfg)
-		if !hasResult(res, "", Waiting, tc.want) || st.Remailers[tc.addr].Nick != nick {
-			t.Errorf("%s: %v", tc.name, res)
-		}
 	}
 
 	// stale: the pinned nick changed meanwhile
@@ -269,8 +245,8 @@ func TestApproveLeavesRejected(t *testing.T) {
 		applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour), "yamn4 yamn4@mixmin.net "+next+" 4:0.2.7 M 2026-10-22 2026-11-05")
 		res, err := Approve(st, rem.Address, tc.approve, now.Add(time.Hour))
 		if err != nil || len(res) != 1 || res[0].KeyID != next || rem.Keys[next].State != store.KeyStateActive ||
-			rem.Keys[forged].State != store.KeyStateRejected || rem.Nick != "yamn4" {
-			t.Errorf("%+v: %v %v, nick %s, rejected key %s", tc, res, err, rem.Nick, rem.Keys[forged].State)
+			rem.Keys[forged] != nil || rem.Nick != "yamn4" {
+			t.Errorf("%+v: %v %v, nick %s, forged key %+v", tc, res, err, rem.Nick, rem.Keys[forged])
 		}
 	}
 }
@@ -288,7 +264,8 @@ func TestReject(t *testing.T) {
 		t.Error("rejected key pinged")
 	}
 
-	// a rejected nick is remembered
+	// a rejected nick is remembered, but not held against the key that came
+	// with it: it may be the remailer's next one, listed by someone else
 	const line = "mixmin yamn@mixmin.net 5f1e0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05"
 	st = pinned(now.Add(-3 * time.Hour))
 	rem = st.Remailers["yamn@mixmin.net"]
@@ -297,8 +274,11 @@ func TestReject(t *testing.T) {
 		t.Fatal(err)
 	}
 	pc := findPending(st, rem.Address, store.PendingNickChange, "mixmin")
-	if pc == nil || !pc.Rejected || rem.Keys["5f1e0d2c3b4a59687766554433221100"].State != store.KeyStateRejected {
+	if pc == nil || !pc.Rejected {
 		t.Fatalf("%+v", pc)
+	}
+	if applyAt(st, rem.Address, now, now, yamnNext); rem.Keys[pk(yamnNext).KeyID] == nil || rem.Keys[pk(yamnNext).KeyID].State != store.KeyStateActive {
+		t.Errorf("the remailer's own line: %+v", rem.Keys[pk(yamnNext).KeyID])
 	}
 	res = applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour),
 		"mixmin yamn@mixmin.net ffff0d2c3b4a59687766554433221100 4:0.2.7 E 2026-10-22 2026-11-05")

@@ -553,6 +553,22 @@ func TestNewConf(t *testing.T) {
 	}
 }
 
+// TestApproveNick: after an approved nick change the conf is asked for at
+// once: without one the remailer isn't published.
+func TestApproveNick(t *testing.T) {
+	h := newHarness(t, false)
+	h.command("add", "yamn4@mixmin.net", "yamn4")
+	h.st.Update(func(st *store.State) error {
+		st.Pending = []store.PendingChange{{Address: "yamn4@mixmin.net", Kind: store.PendingNickChange, Old: "yamn4", New: "mix4", Since: e2eStart}}
+		return nil
+	})
+	out := h.command("approve", "yamn4@mixmin.net", "mix4")
+	sent := h.mailer.take()
+	if len(sent) != 2 || !bytes.Contains(sent[1].Data, []byte("\nSubject: remailer-conf\n")) {
+		t.Errorf("%q, %d mails", out, len(sent))
+	}
+}
+
 // TestCommandBatch: with a relay that doesn't answer, the watchdog is fed
 // after each queued command, and those not started when the daemon stops
 // stay queued.

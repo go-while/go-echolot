@@ -46,13 +46,12 @@ func removePending(st *store.State, i int) store.PendingChange {
 	return pc
 }
 
-// ResolvePending applies the pending changes whose quarantine is over
-// (§9.2): cfg.Quarantine has passed since Since, or since the old key or
-// nick was last seen if that is later, and the change was seen in at least
-// cfg.MinSightings replies, the last one after the old key or nick.  A nick
-// longer than 12 characters, or one pinned to another remailer, waits for
-// the operator.  Changes made stale by another change are dropped.  Then the
-// old keys of applied key changes are retired (replaceOld).
+// ResolvePending applies the pending key changes whose quarantine is over
+// (§9.2): cfg.Quarantine has passed since Since, or since the old key was
+// last seen if that is later, and the new key was seen in at least
+// cfg.MinSightings replies, the last one after the old key.  Nick changes
+// wait for the operator.  Changes made stale by another change are dropped.
+// Then the old keys of applied key changes are retired (replaceOld).
 func ResolvePending(st *store.State, now time.Time, cfg config.Keys) []Result {
 	var res []Result
 	for i := 0; i < len(st.Pending); {
@@ -112,43 +111,37 @@ func resolve(st *store.State, pc *store.PendingChange, now time.Time, cfg config
 	if rem == nil {
 		return Dropped, "remailer is gone"
 	}
-	sightings, newSeen, oldSeen := pc.Sightings, pc.LastSeen, pc.OldSeen
 	switch pc.Kind {
 	case store.PendingKeyChange:
-		k := rem.Keys[pc.New]
-		if k == nil || k.State == store.KeyStateRejected {
-			return Dropped, "key is gone or rejected"
-		}
-		sightings, newSeen = k.Sightings, k.LastSeen
-		oldSeen = time.Time{}
-		if old := rem.Keys[pc.Old]; old != nil {
-			oldSeen = old.LastSeen
-		}
 	case store.PendingNickChange:
 		if pc.Old != rem.Nick {
 			return Dropped, fmt.Sprintf("pinned nick is now %q", rem.Nick)
 		}
-		if len(pc.New) > MaxNickLen {
-			return Waiting, fmt.Sprintf("nick longer than %d characters: operator only", MaxNickLen)
-		}
-		if o := nickOwner(st, pc.New, rem); o != nil {
-			return Waiting, "nick is pinned to " + o.Address + ": operator only"
-		}
+		// Clients choose remailers by nick, and a ping that comes back
+		// proves a key, not a nick.
+		return Waiting, "operator only"
 	default:
 		return Dropped, "unknown kind " + pc.Kind
 	}
+	k := rem.Keys[pc.New]
+	if k == nil || k.State == store.KeyStateRejected {
+		return Dropped, "key is gone or rejected"
+	}
 	since := pc.Since
-	if oldSeen.After(since) {
-		// Not the end of the change: whoever saw a request can list the old one.
-		since = oldSeen
+	if old := rem.Keys[pc.Old]; old != nil {
+		if !k.LastSeen.After(old.LastSeen) {
+			return Waiting, fmt.Sprintf("old key %s seen again", pc.Old)
+		}
+		if old.LastSeen.After(since) {
+			// Not the end of the change: whoever saw a request can list the old key.
+			since = old.LastSeen
+		}
 	}
 	switch {
-	case !newSeen.After(oldSeen):
-		return Waiting, fmt.Sprintf("old %s %s seen again", pc.Kind, pc.Old)
 	case now.Sub(since) < cfg.Quarantine:
 		return Waiting, fmt.Sprintf("in quarantine until %s", since.Add(cfg.Quarantine).Format(time.RFC3339))
-	case sightings < cfg.MinSightings:
-		return Waiting, fmt.Sprintf("%d of %d sightings", sightings, cfg.MinSightings)
+	case k.Sightings < cfg.MinSightings:
+		return Waiting, fmt.Sprintf("%d of %d sightings", k.Sightings, cfg.MinSightings)
 	}
 	return Applied, ""
 }
@@ -184,7 +177,7 @@ func applyChange(st *store.State, pc store.PendingChange) string {
 // one, as yamn writes its name from its config into key.txt at startup;
 // quarantined keys with the new nick become active unless a key change
 // holds them.  The stored conf names the old nick, so it is dropped until
-// the next conf reply.
+// the next conf reply, which the daemon asks for at once.
 func applyNick(st *store.State, rem *store.Remailer, nick string) {
 	old := rem.Nick
 	rem.Nick = nick
@@ -293,8 +286,9 @@ func Approve(st *store.State, address, what string, now time.Time) ([]Result, er
 // Approve (the CLI's reject).  A rejected key change marks the key
 // rejected and drops the change.  A rejected nick change is
 // kept with Rejected set, so the same change isn't quarantined again, and
-// quarantined keys with that nick are rejected.  With no pending change, a
-// keyid rejects that key, also an active one.
+// quarantined keys with that nick are forgotten: one may be the remailer's
+// next key, which whoever saw a request listed under that nick.  With no
+// pending change, a keyid rejects that key, also an active one.
 func Reject(st *store.State, address, what string, now time.Time) ([]Result, error) {
 	rem := findRemailer(st, address)
 	if rem == nil {
@@ -329,7 +323,7 @@ func Reject(st *store.State, address, what string, now time.Time) ([]Result, err
 			pc.Rejected = true
 			for _, k := range sortedKeys(rem) {
 				if k.State == store.KeyStateQuarantined && k.Nick == pc.New {
-					k.State = store.KeyStateRejected
+					delete(rem.Keys, k.KeyID)
 				}
 			}
 		default:
@@ -337,6 +331,10 @@ func Reject(st *store.State, address, what string, now time.Time) ([]Result, err
 		}
 		res = append(res, r)
 	}
+	// A key forgotten above has no change to wait for.
+	st.Pending = slices.DeleteFunc(st.Pending, func(pc store.PendingChange) bool {
+		return pc.Address == rem.Address && pc.Kind == store.PendingKeyChange && rem.Keys[pc.New] == nil
+	})
 	slices.Reverse(res)
 	return res, nil
 }

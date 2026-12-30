@@ -37,7 +37,7 @@ Contents:
 | Expired keys | Never published, never pinged. |
 | Ping history | Kept 12 days per *address*, independent of key expiry. This is a deliberate change from Echolot. |
 | Discovery | Operator-maintained list. Other remailers' conf replies only produce *suggestions*. |
-| Key changes | Normal rotation is accepted automatically. An unexpected key change or nick change goes into quarantine until the operator approves or 24 h pass. A conf that names another address changes nothing about the remailer. |
+| Key changes | Normal rotation is accepted automatically. An unexpected key change goes into quarantine until the operator approves or 24 h pass. A nick change waits for the operator. A conf that names another address changes nothing about the remailer. |
 | Proof of possession | A key is published only after a ping encrypted to it has come back (§9.2). A forger who can send mail to the pinger but can't read the remailer's mail never gets a key published. |
 | Signatures | minisign-compatible Ed25519 detached signatures (`*.minisig`) with a signed trusted comment carrying the file name, time and expiry. |
 | Client cross-check | New yamn `urls.pingers` list, `key_quorum` N-of-M, and per-remailer median stats. Specified in §9.6 so it can be done as an independent yamn PR. |
@@ -829,7 +829,7 @@ The checks in §6.4, plus:
 
 Rejections are logged with a reason and kept in the thesaurus.
 
-**Limits.** A reply may be up to 1 MiB, thousands of keys, and its token can be used again for 7 days. So per remailer at most 8 keys (`MaxKeys`; yamn has 2 or 3), not counting those the operator rejected, and 8 open nick changes (`MaxChanges`) are kept. When the places are taken, a new key replaces an expired one, else the unproven one last seen longest ago, but only one last seen in a reply to an older request. Proven keys that haven't expired, the key that was current before the reply and the old key of a pending key change stay. So whoever has one token can fill the free places, and at worst push out a new key that isn't proven yet, but it gets in again with the remailer's reply to a newer request. A nick change that found no place, or lost it, comes back the same way, with its sightings counted anew. A state that already holds more isn't trimmed: its keys and changes go as they expire. Keys that name a nick the operator rejected aren't stored. (Someone who reads every request and always answers first can keep a new key out; that is a mail path under someone else's control.)
+**Limits.** A reply may be up to 1 MiB, thousands of keys, and its token can be used again for 7 days. So per remailer at most 8 keys (`MaxKeys`; yamn has 2 or 3), not counting those the operator rejected, and 8 open nick changes (`MaxChanges`) are kept. When the places are taken, a new key replaces an expired one, else the unproven one last seen longest ago, but only one last seen in a reply to an older request. Proven keys that haven't expired, the key that was current before the reply and the old key of a pending key change stay. So whoever has one token can fill the free places, and at worst push out a new key that isn't proven yet, but it gets in again with the remailer's reply to a newer request. A nick change that found no place, or lost it, comes back the same way. A state that already holds more isn't trimmed: its keys and changes go as they expire. Keys that name a nick the operator rejected aren't stored. (Someone who reads every request and always answers first can keep a new key out; that is a mail path under someone else's control.)
 
 ### 9.2 Pinning and quarantine
 
@@ -843,7 +843,7 @@ Rejections are logged with a reason and kept in the thesaurus.
 
 Until a key of A has been proven (a new remailer whose first ping hasn't come back yet), A's current active key stands in for K, so a conflicting key still waits in quarantine. After that an unproven key never does: a forged key that got in as a rotation can't hold back the next real key.
 
-**Unexpected change.** A new valid keyid while K still has more than 72 h left, or a nick change, creates a `PendingChange` and sets the key `State = quarantined`:
+**Unexpected change.** A new valid keyid while K still has more than 72 h left creates a `PendingChange` and sets the key `State = quarantined`:
 - the old key stays published;
 - the operator is notified (log, `status.json`, optional mail);
 - the change is applied after `keys.quarantine` (24 h) **if** the new key was seen in ≥ 2 independent replies (distinct tokens ≥ 30 min apart) *and* the old key wasn't seen again in that period. If it was, the 24 h start again from there, and the new key must be seen after it: a remailer that still has its old key keeps listing it, but one reply that lists it, from whoever saw a request, doesn't hold the change back for good;
@@ -851,6 +851,8 @@ Until a key of A has been proven (a new remailer whose first ping hasn't come ba
 - once applied and the new key is proven (below), the old key becomes `replaced`: no longer pinged or published. The remailer stopped listing it, a condition of the change, so pings to it would only be lost and count against the remailer, about half the pings to it for the 5 days of `keys.retention`. Until the new key is proven the old one stays active and published, so a forged key that got through the quarantine but never answers a ping doesn't take the remailer out of the keyring. A key reply that lists the replaced key again makes it active again, but no longer proven: whoever saw a request can send such a reply, and pings to a key the remailer has lost would count against it. A normal rotation doesn't replace anything: the remailer still lists the old key until it expires.
 
 A remailer that really lost its secring therefore becomes usable again after ≤ 24 h, or immediately with approval. A one-off forged or injected reply never reaches clients.
+
+**Nick change.** Clients choose remailers by nick, and a ping that comes back proves a key, not a nick. So a reply that names another nick than the pinned one creates a `PendingChange` that only the operator can apply (`approve <addr> <nick>`). Otherwise whoever saw our requests to a remailer that is down could rename it, and its nick would be free for another one. Until then the remailer stays published under the pinned nick, at most until its conf expires (5 d). The change is dropped when a reply to the same or a later request has the pinned nick again. Once approved, the stored conf, which names the old nick, is dropped and a new one requested at once. When the operator rejects a nick, quarantined keys that came with it are forgotten, not rejected: one may be the remailer's next key, listed by someone else.
 
 **Proof of possession (added 2026-10-22).** Pinning and quarantine only slow a forger down: one who keeps sending forged `remailer-key` replies for 24 h still wins. So a key is published only once the remailer has shown it holds the secret key:
 - Every Valid key is pinged as usual (§8.4 Pingable), including new and quarantined ones. Pings to a key that isn't published yet are sent but not counted in the stats.
