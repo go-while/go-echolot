@@ -443,4 +443,11 @@ func TestReplyStatus(t *testing.T) {
 	if last, waiting := s.ReplyStatus(); !last.Equal(t0.Add(90*time.Minute)) || !waiting.Equal(p4.Sent) {
 		t.Errorf("aborted left out: %v %v", last, waiting)
 	}
+	for _, h := range [][2]time.Duration{{3, 5}, {3, 6}, {1, 9}} { // two sent in the same second, and an older one that comes back late
+		p, _ := s.NewPing(a, "k1", false, t0.Add(h[0]*time.Hour))
+		s.PingDone(p.ID, t0.Add(h[1]*time.Hour), 1)
+	}
+	if last, _ := s.ReplyStatus(); !last.Equal(t0.Add(6 * time.Hour)) {
+		t.Errorf("the one sent last: %v", last)
+	}
 }

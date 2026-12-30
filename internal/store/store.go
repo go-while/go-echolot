@@ -480,15 +480,16 @@ func (s *Store) Pings(addr string, since time.Time) (out, done []Ping) {
 	return out, done
 }
 
-// ReplyStatus returns the newest reception time of a ping that came
-// back (zero: none), and the send time of the oldest ping still out that
+// ReplyStatus returns when the ping came back that was sent last of those that
+// did (zero: none), and the send time of the oldest ping still out that
 // was sent after it (zero: none), for the health check (design §10.2).
 func (s *Store) ReplyStatus() (lastReply, waiting time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var newest time.Time
 	for _, p := range s.pings.byID {
-		if p.Status == PingDone && p.Received.After(lastReply) {
-			lastReply = p.Received
+		if c := p.Sent.Compare(newest); p.Status == PingDone && (c > 0 || c == 0 && p.Received.After(lastReply)) {
+			newest, lastReply = p.Sent, p.Received
 		}
 	}
 	for _, p := range s.pings.byID {

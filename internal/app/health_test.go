@@ -553,6 +553,7 @@ func TestSilence(t *testing.T) {
 			h.d.BuildStats(h.clock.Now())
 			return file("mlist2.txt")
 		}
+		var held []string // pings that another one gives back late
 		silent := func(days int) {
 			before := file("mlist2.txt")
 			for i := range days * 12 {
@@ -568,6 +569,10 @@ func TestSilence(t *testing.T) {
 				if i%50 == 20 {
 					h.restart()
 					h.d.markStart(h.clock.Now())
+				}
+				if i%12 == 5 && len(held) > 0 {
+					h.receive(held[0])
+					held = held[1:]
 				}
 				h.d.BuildKeys(h.clock.Now())
 				if i%12 == 0 {
@@ -590,6 +595,10 @@ func TestSilence(t *testing.T) {
 			ping("ccc")
 			h.receive(h.ping("bbb@example.org", real))
 		}
+		for range 8 {
+			held = append(held, h.ping("yamn@virebent.art", real))
+		}
+		h.clock.Advance(time.Minute)
 		answer("bbb")
 		answer("ccc")
 		stats()
