@@ -227,6 +227,43 @@ func TestApprove(t *testing.T) {
 	}
 }
 
+// TestApproveLeavesRejected: approving everything, or a kind, doesn't bring
+// back what the operator rejected, nor does a nick that reads as one.
+func TestApproveLeavesRejected(t *testing.T) {
+	const forged, next = "5f1e0d2c3b4a59687766554433221100", "ffff0d2c3b4a59687766554433221100"
+	for _, tc := range []struct {
+		nick, approve string // the rejected nick, what the operator approves later
+		resolved      bool   // the hourly job ran after the rejection
+	}{
+		{"mixmin", "", false},
+		{"mixmin", "", true},
+		{"key", "key", false},
+		{"nick", "", true},
+		{next, next, true},
+	} {
+		st := pinned(now.Add(-3 * time.Hour))
+		rem := st.Remailers["yamn4@mixmin.net"]
+		applyAt(st, rem.Address, now.Add(-time.Hour), now, tc.nick+" yamn4@mixmin.net "+forged+" 4:0.2.7 M 2026-10-22 2026-11-05")
+		if _, err := Reject(st, rem.Address, "nick", now); err != nil {
+			t.Fatal(err)
+		}
+		if tc.resolved {
+			ResolvePending(st, now, cfg)
+		}
+		for _, what := range []string{"", "nick", "key"} {
+			if res, err := Approve(st, rem.Address, what, now); err == nil {
+				t.Errorf("%+v: approve %q: %v", tc, what, res)
+			}
+		}
+		applyAt(st, rem.Address, now.Add(time.Hour), now.Add(time.Hour), "yamn4 yamn4@mixmin.net "+next+" 4:0.2.7 M 2026-10-22 2026-11-05")
+		res, err := Approve(st, rem.Address, tc.approve, now.Add(time.Hour))
+		if err != nil || len(res) != 1 || res[0].KeyID != next || rem.Keys[next].State != store.KeyStateActive ||
+			rem.Keys[forged].State != store.KeyStateRejected || rem.Nick != "yamn4" {
+			t.Errorf("%+v: %v %v, nick %s, rejected key %s", tc, res, err, rem.Nick, rem.Keys[forged].State)
+		}
+	}
+}
+
 func TestReject(t *testing.T) {
 	st := pinned(now.Add(-3 * time.Hour))
 	applyAt(st, "yamn@virebent.art", now.Add(-time.Hour), now, victorNext)
