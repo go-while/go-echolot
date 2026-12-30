@@ -2,8 +2,16 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,6 +210,33 @@ func TestHTTP(t *testing.T) {
 	errb.Reset() // the server's own text isn't printed: it could steer a terminal
 	if code := run([]string{dir(t, mlistA, ""), srv.URL + "/esc/"}, nil, &out, &errb, time.Now()); code != 2 || !strings.HasSuffix(errb.String(), ": 503 Service Unavailable\n") {
 		t.Errorf("503: exit %d, %q", code, errb.String())
+	}
+}
+
+// TestCertificateNames: anybody on the way to a peer can answer with a
+// certificate of their own.  The names in it come with the error, but not as
+// they are, or as long as they are.
+func TestCertificateNames(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		DNSNames: []string{"x\n=== 2026-10-24 12:00 UTC\n\x1b[2J" + strings.Repeat("y", 10000)}}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, pub, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	var out, errb bytes.Buffer
+	code := run([]string{dir(t, mlistA, ""), "https://localhost:" + port}, nil, &out, &errb, time.Now())
+	if s := errb.String(); code != 2 || !strings.Contains(s, "x?=== 2026-10-24 12:00 UTC??[2Jyy") || strings.Count(s, "\n") != 1 || len(s) > 400 {
+		t.Errorf("exit %d, %d bytes: %.500q", code, len(s), s)
 	}
 }
 
