@@ -184,12 +184,13 @@ func (d *Daemon) receivePing(tok token.Token, m *mailin.Message) error {
 			if k := r.Keys[p.KeyID]; k != nil {
 				now := d.clock.Now()
 				chosen := keys.Publishable(r, now, d.cfg.Keys.RequireProof)
-				if p.Sent.After(k.AnsweredAt) {
+				fresh := p.Sent.After(k.AnsweredAt) // else it came before, or a newer one did
+				if fresh {
 					k.AnsweredAt = p.Sent
 				}
 				proven = keys.SetProven(k, received)
 				changed = keys.Publishable(r, now, d.cfg.Keys.RequireProof) != chosen
-				if now.Sub(p.Sent) <= keys.AnswerMaxAge {
+				if fresh && now.Sub(p.Sent) <= keys.AnswerMaxAge {
 					back = keys.RestoreTTL(r) // it is alive, whatever became of our requests
 				}
 			}

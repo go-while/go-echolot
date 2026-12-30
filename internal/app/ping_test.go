@@ -140,11 +140,19 @@ func TestAliveByPing(t *testing.T) {
 		return nil
 	})
 	h.clock.Advance(6 * 24 * time.Hour)
-	h.receive(h.ping(addr, real))
+	mail := h.ping(addr, real)
+	h.receive(mail)
 	h.d.Daily(h.clock.Now())
 	h.st.View(func(st *store.State) {
 		if r := st.Remailers[addr]; r.Status != store.StatusActive || r.TTL != store.DefaultTTL || r.Conf == nil {
 			t.Errorf("%+v", r)
+		}
+	})
+	h.st.Update(func(st *store.State) error { st.Remailers[addr].TTL = 1; return nil })
+	h.receive(mail) // the same one again
+	h.st.View(func(st *store.State) {
+		if r := st.Remailers[addr]; r.TTL != 1 {
+			t.Errorf("a ping that came back again restores the TTL: %d", r.TTL)
 		}
 	})
 	h.clock.Advance(6 * 24 * time.Hour) // silent now
