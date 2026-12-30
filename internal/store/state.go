@@ -173,6 +173,8 @@ type Key struct {
 	Caps         string     `json:"caps"`
 	Created      civil.Date `json:"created"`
 	Expires      civil.Date `json:"expires"`
+	MinCreated   civil.Date `json:"min_created,omitzero"` // the earliest dates it was stored with, if not the ones above
+	MinExpires   civil.Date `json:"min_expires,omitzero"`
 	PK           PublicKey  `json:"pk"`
 	FirstSeen    time.Time  `json:"first_seen"` // token time of the first reply listing it
 	LastSeen     time.Time  `json:"last_seen"`  // token time of the last reply listing it

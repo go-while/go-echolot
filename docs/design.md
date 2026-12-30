@@ -843,6 +843,8 @@ Rejections are logged with a reason and kept in the thesaurus.
 - A's current publishable key K expires within 72 h, or A's newest proven key has expired (also if an older one still looks valid, because somebody listed it with new dates), or A has no valid key; and
 - K'.nick == pinned nick, and K'.Created ≥ K.Created.
 
+K's dates are the earliest ones it was stored with here (`MinCreated`, `MinExpires`, together with the present ones; what was overwritten before go-echolot kept them is lost, and an expired key that was never proven starts anew, §9.1): once the remailer lists its next key, no reply contradicts somebody who lists the old one with later dates.
+
 Until a key of A has been proven (a new remailer whose first ping hasn't come back yet), A's current active key stands in for K, so a conflicting key still waits in quarantine. After that an unproven key never does: a forged key that got in as a rotation can't hold back the next real key.
 
 **Unexpected change.** A new valid keyid while K still has more than 72 h left creates a `PendingChange` and sets the key `State = quarantined`:
